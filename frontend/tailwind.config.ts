@@ -47,7 +47,7 @@ export default {
           "orange-to": "#e8954a",
         },
 
-        // ── Navy: Skygolds dark navy (from the V in the logo) ─────────────────────
+        // ── Navy: Skygolds dark navy (from the S in the logo) ─────────────────────
         navy: {
           400: "#4a7fe8",
           500: "#2e5bc4",

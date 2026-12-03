@@ -250,7 +250,14 @@ export async function startPriceService(io: Server): Promise<void> {
   started = true;
   ioServer = io;
 
-  settings = await loadSettings();
+  try {
+    settings = await loadSettings();
+  } catch (err) {
+    // Let the caller retry: without this reset a failed first start (e.g. the
+    // database not being ready yet) would leave prices dead until a restart.
+    started = false;
+    throw err;
+  }
   provider = config.UNIRATE_API_KEY
     ? config.UNIRATE_PRO
       ? new UniRateProvider(config.UNIRATE_API_KEY)

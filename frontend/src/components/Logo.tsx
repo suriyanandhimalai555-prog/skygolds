@@ -37,7 +37,7 @@ export function Logo({
         )}
       >
         <img
-          src="/SkygoldsLogo.jpeg"
+          src="/SkygoldsLogo.svg"
           alt="Skygolds Logo"
           className="h-full w-full object-contain"
         />

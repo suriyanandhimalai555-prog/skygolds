@@ -138,9 +138,15 @@ const PORT = config.PORT;
 httpServer.listen(PORT, () => {
   logger.info(`🚀  Backend listening on http://localhost:${PORT}  [${config.NODE_ENV}]`);
   // Start price polling after server is ready
-  startPriceService(io).catch((err) => {
-    logger.error({ err }, "price service failed to start");
-  });
+  // Retry until it starts, so a database that is not ready at boot does not
+  // leave prices dead until the next restart.
+  const startPrices = () => {
+    startPriceService(io).catch((err) => {
+      logger.error({ err }, "price service failed to start — retrying in 30s");
+      setTimeout(startPrices, 30_000).unref();
+    });
+  };
+  startPrices();
   // Prime the maintenance flag from settings (fails open to OFF), then keep it
   // in sync with the DB so an out-of-band toggle (CLI escape hatch / direct DB
   // edit) takes effect on the running server without a restart.

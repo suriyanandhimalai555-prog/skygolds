@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Skygolds logo">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a7fe8"/>
+      <stop offset="1" stop-color="#1e3b9e"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fcd34d"/>
+      <stop offset="1" stop-color="#e8890b"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="#000"/>
+  <g transform="translate(-24 0)" fill="none" stroke-width="44" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M195 186A49 49 0 1 0 150 256A49 49 0 1 1 105 326" stroke="url(#sky)"/>
+    <path d="M437 193A98 98 0 1 0 460 256H372" stroke="url(#gold)"/>
+  </g>
+</svg>
