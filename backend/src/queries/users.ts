@@ -21,6 +21,45 @@ export async function findUserByEmail(email: string): Promise<UserRow | null> {
   );
 }
 
+export async function findUserByUsername(username: string): Promise<UserRow | null> {
+  return queryOne<UserRow>(
+    `SELECT * FROM users WHERE username = $1 AND deleted_at IS NULL`,
+    [username]
+  );
+}
+
+/**
+ * Find the single account that owns a (normalised) phone number. Returns null
+ * when no account — or more than one legacy account — has it, so an ambiguous
+ * number can never log anyone in.
+ */
+export async function findUserByPhone(phone: string): Promise<UserRow | null> {
+  const res = await query<UserRow>(
+    `SELECT * FROM users WHERE phone = $1 AND deleted_at IS NULL LIMIT 2`,
+    [phone]
+  );
+  return res.rows.length === 1 ? res.rows[0] : null;
+}
+
+/**
+ * Serialise writers of one phone number for the rest of the transaction, then
+ * report whether another account already has it. Call before INSERT/UPDATE.
+ */
+export async function lockAndCheckPhoneTaken(
+  client: TxClient,
+  phone: string,
+  exceptUserId?: string
+): Promise<boolean> {
+  await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`users.phone:${phone}`]);
+  const row = await client.queryOne<{ id: string }>(
+    `SELECT id FROM users
+     WHERE phone = $1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR id <> $2::uuid)
+     LIMIT 1`,
+    [phone, exceptUserId ?? null]
+  );
+  return row !== null;
+}
+
 export async function findUserByReferralCode(code: string): Promise<UserRow | null> {
   return queryOne<UserRow>(
     `SELECT * FROM users WHERE referral_code = $1 AND deleted_at IS NULL`,
@@ -47,6 +86,7 @@ export async function createUser(
   client: TxClient,
   data: {
     email: string;
+    username: string;
     password_hash: string;
     role: string;
     full_name: string;
@@ -56,11 +96,12 @@ export async function createUser(
   }
 ): Promise<UserRow> {
   const row = await client.queryOne<UserRow>(
-    `INSERT INTO users (email, password_hash, role, full_name, phone, referral_code, parent_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
+    `INSERT INTO users (email, username, password_hash, role, full_name, phone, referral_code, parent_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING *`,
     [
       data.email,
+      data.username,
       data.password_hash,
       data.role,
       data.full_name,
@@ -88,6 +129,7 @@ export async function initHoldings(client: TxClient, userId: string): Promise<vo
 }
 
 export async function updateUserProfile(
+  client: TxClient,
   userId: string,
   data: { address?: string | null; phone?: string | null }
 ): Promise<void> {
@@ -107,7 +149,7 @@ export async function updateUserProfile(
 
   sets.push(`updated_at = now()`);
   values.push(userId);
-  await query(
+  await client.query(
     `UPDATE users SET ${sets.join(", ")} WHERE id = $${i}`,
     values
   );
@@ -144,7 +186,11 @@ export async function setPasswordHash(
 
 // ── Account lockout helper ─────────────────────────────────────────────────────
 
-/** Count recent failed login attempts for a given email (within the last N minutes). */
+/**
+ * Count recent failed login attempts for a lockout key (within the last N
+ * minutes). The key lives in login_events.email: the account's email when the
+ * identifier matched an account, otherwise the identifier as typed.
+ */
 export async function countRecentFailedLogins(
   email: string,
   withinMinutes = 30
@@ -196,7 +242,7 @@ export async function listUsers(params: {
     values.push(params.active);
   }
   if (params.search) {
-    conditions.push(`(u.email ILIKE $${i} OR u.full_name ILIKE $${i} OR u.referral_code ILIKE $${i})`);
+    conditions.push(`(u.email ILIKE $${i} OR u.username ILIKE $${i} OR u.phone ILIKE $${i} OR u.full_name ILIKE $${i} OR u.referral_code ILIKE $${i})`);
     values.push(`%${params.search}%`);
     i++;
   }
@@ -205,7 +251,7 @@ export async function listUsers(params: {
 
   // Explicit safe-column list — never SELECT * so password_hash cannot leak
   const safeColumns = `
-    u.id, u.email, u.role, u.full_name, u.phone, u.address, u.referral_code, u.parent_id,
+    u.id, u.email, u.username, u.role, u.full_name, u.phone, u.address, u.referral_code, u.parent_id,
     u.is_active, u.last_login_at, u.email_verified_at, u.kyc_verified_at, u.created_at
   `;
 

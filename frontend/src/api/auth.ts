@@ -2,21 +2,23 @@ import { api, ApiError } from "./client";
 import { User, SessionUser } from "../types";
 
 export interface LoginInput {
-  email: string;
+  /** Username or mobile number. */
+  identifier: string;
   password: string;
 }
 
 export interface RegisterInput {
   email: string;
+  username: string;
   password: string;
   full_name: string;
-  phone?: string;
+  phone: string;
   referral_code?: string;
 }
 
 interface AuthResponse {
   token: string;
-  user: Pick<User, "id" | "email" | "role" | "full_name" | "referral_code">;
+  user: Pick<User, "id" | "email" | "username" | "role" | "full_name" | "referral_code">;
 }
 
 export async function login(input: LoginInput): Promise<AuthResponse> {
@@ -47,10 +49,10 @@ export async function getMe(): Promise<{ user: User }> {
 }
 
 export async function forgotPassword(
-  email: string,
+  identifier: string,
   note?: string
 ): Promise<{ ok: boolean }> {
-  return api.post<{ ok: boolean }>("/auth/forgot-password", { email, note });
+  return api.post<{ ok: boolean }>("/auth/forgot-password", { identifier, note });
 }
 
 export async function updateProfile(data: {

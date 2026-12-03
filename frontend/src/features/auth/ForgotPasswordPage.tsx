@@ -3,15 +3,20 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Link } from "react-router-dom";
-import { Mail, ArrowLeft, CheckCircle } from "lucide-react";
+import { User, ArrowLeft, CheckCircle } from "lucide-react";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useForgotPassword } from "@/hooks/useAuth";
 import { ApiError } from "@/api/client";
+import { parseLoginIdentifier } from "@/lib/phone";
 
 const schema = z.object({
-  email: z.string().email("Enter a valid email address"),
+  identifier: z
+    .string()
+    .trim()
+    .min(1, "Enter your username or mobile number")
+    .refine((v) => parseLoginIdentifier(v) !== null, "Enter a valid username or mobile number"),
   note: z.string().max(500).optional(),
 });
 type FormData = z.infer<typeof schema>;
@@ -30,7 +35,7 @@ export function ForgotPasswordPage() {
   const onSubmit = async (data: FormData) => {
     setFormError(null);
     try {
-      await mutation.mutateAsync({ email: data.email, note: data.note });
+      await mutation.mutateAsync({ identifier: data.identifier, note: data.note });
       setSubmitted(true);
     } catch (err) {
       const msg =
@@ -85,15 +90,17 @@ export function ForgotPasswordPage() {
               )}
 
               <Input
-                label="Email address"
-                type="email"
-                placeholder="you@example.com"
-                autoComplete="email"
+                label="Username or mobile number"
+                type="text"
+                placeholder="Username or mobile number"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
                 autoFocus
                 required
-                leftIcon={<Mail className="h-4 w-4" />}
-                error={errors.email?.message}
-                {...register("email")}
+                leftIcon={<User className="h-4 w-4" />}
+                error={errors.identifier?.message}
+                {...register("identifier")}
               />
 
               <div>

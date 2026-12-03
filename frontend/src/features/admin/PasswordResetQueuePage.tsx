@@ -52,7 +52,7 @@ function RejectDialog({
           <textarea
             className="w-full border border-hairline rounded-lg bg-surface-2 text-content placeholder:text-muted px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-brand-500 transition-colors"
             rows={3}
-            placeholder="e.g. Duplicate request, invalid email…"
+            placeholder="e.g. Duplicate request, unknown account…"
             value={val}
             onChange={(e) => setVal(e.target.value)}
           />
@@ -113,7 +113,7 @@ function ResolveDialog({
             </p>
             {row.email && (
               <p className="text-content">
-                <span className="text-muted">Email: </span>{row.email}
+                <span className="text-muted">Requested as: </span>{row.email}
               </p>
             )}
             {row.user_phone && (

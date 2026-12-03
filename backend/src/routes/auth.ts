@@ -6,15 +6,22 @@ import { loginRateLimit, registerRateLimit, forgotPasswordRateLimit } from "../m
 import { requireAuth } from "../middleware/auth";
 import { passwordSchema } from "../services/auth/passwordPolicy";
 import { signAuthToken } from "../lib/jwt";
+import { normalizePhone, USERNAME_RE } from "../lib/phone";
 
 const router = Router();
 
 // ── POST /auth/register ───────────────────────────────────────────────────────
 const registerSchema = z.object({
   email: z.string().email("Invalid email address"),
+  username: z
+    .string()
+    .trim()
+    .regex(USERNAME_RE, "Username must start with a letter and be 3–30 letters, numbers, dots or underscores"),
   password: passwordSchema,
   full_name: z.string().min(2, "Name must be at least 2 characters").max(100),
-  phone: z.string().regex(/^\+?[0-9]{7,15}$/).optional(),
+  phone: z
+    .string()
+    .refine((v) => normalizePhone(v) !== null, "Enter a valid mobile number"),
   referral_code: z.string().optional(),
 });
 
@@ -22,6 +29,7 @@ router.post("/register", registerRateLimit, async (req: Request, res: Response) 
   const body = registerSchema.parse(req.body);
   const user = await registerUser({
     email: body.email,
+    username: body.username,
     password: body.password,
     full_name: body.full_name,
     phone: body.phone,
@@ -36,6 +44,7 @@ router.post("/register", registerRateLimit, async (req: Request, res: Response) 
     user: {
       id: user.id,
       email: user.email,
+      username: user.username,
       role: user.role,
       full_name: user.full_name,
       referral_code: user.referral_code,
@@ -44,15 +53,16 @@ router.post("/register", registerRateLimit, async (req: Request, res: Response) 
 });
 
 // ── POST /auth/login ──────────────────────────────────────────────────────────
+// `identifier` is a username or a mobile number. Email is not a login option.
 const loginSchema = z.object({
-  email: z.string().email(),
+  identifier: z.string().trim().min(1, "Username or mobile number is required").max(100),
   password: z.string().min(1, "Password is required"),
 });
 
 router.post("/login", loginRateLimit, async (req: Request, res: Response) => {
   const body = loginSchema.parse(req.body);
   const { user } = await loginUser({
-    email: body.email,
+    identifier: body.identifier,
     password: body.password,
     ip: req.ip,
     userAgent: req.get("user-agent"),
@@ -65,6 +75,7 @@ router.post("/login", loginRateLimit, async (req: Request, res: Response) => {
     user: {
       id: user.id,
       email: user.email,
+      username: user.username,
       role: user.role,
       full_name: user.full_name,
       referral_code: user.referral_code,
@@ -89,16 +100,16 @@ router.get("/me", requireAuth, (req: Request, res: Response) => {
 });
 
 // ── POST /auth/forgot-password ─────────────────────────────────────────────────
-// Always returns { ok: true } — never reveals whether the email is registered.
+// Always returns { ok: true } — never reveals whether the account exists.
 const forgotPasswordSchema = z.object({
-  email: z.string().email("Invalid email address"),
+  identifier: z.string().trim().min(1, "Username or mobile number is required").max(100),
   note: z.string().max(500).optional(),
 });
 
 router.post("/forgot-password", forgotPasswordRateLimit, async (req: Request, res: Response) => {
   const body = forgotPasswordSchema.parse(req.body);
   await requestPasswordReset({
-    email: body.email,
+    identifier: body.identifier,
     note: body.note,
     ip: req.ip,
   });

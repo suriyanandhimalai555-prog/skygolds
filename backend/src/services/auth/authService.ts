@@ -2,7 +2,11 @@ import argon2 from "argon2";
 import { tx } from "../../db/tx";
 import {
   findUserByEmail,
+  findUserByUsername,
+  findUserByPhone,
   findUserByReferralCode,
+  lockAndCheckPhoneTaken,
+  updateUserProfile,
   createUser,
   initWalletBalance,
   initHoldings,
@@ -14,17 +18,36 @@ import { getSettingBool } from "../../queries/settings";
 import { generateReferralCode } from "../../lib/hash";
 import { AppError } from "../../middleware/errorHandler";
 import { Role, UserRow } from "../../types";
+import { normalizePhone, parseLoginIdentifier, USERNAME_RE } from "../../lib/phone";
+
+/** Postgres unique-violation on a given constraint/index. */
+function isUniqueViolation(err: unknown, constraint: string): boolean {
+  const e = err as { code?: string; constraint?: string };
+  return e?.code === "23505" && e?.constraint === constraint;
+}
+
+/**
+ * Resolve a login identifier (username or mobile number) to an account.
+ * Email addresses are deliberately not accepted.
+ */
+export async function findUserByLoginIdentifier(raw: string): Promise<UserRow | null> {
+  const id = parseLoginIdentifier(raw);
+  if (!id) return null;
+  return id.kind === "username" ? findUserByUsername(id.value) : findUserByPhone(id.value);
+}
 
 const MAX_FAILED_LOGINS = 10;
 const LOCKOUT_WINDOW_MINUTES = 30;
+const INVALID_LOGIN_MESSAGE = "Invalid username / mobile number or password";
 
 // ── Register ───────────────────────────────────────────────────────────────────
 
 export interface RegisterInput {
   email: string;
+  username: string;
   password: string;
   full_name: string;
-  phone?: string;
+  phone: string;
   referral_code?: string; // sponsor's code — optional
 }
 
@@ -33,6 +56,19 @@ export async function registerUser(input: RegisterInput): Promise<UserRow> {
   const regOpen = await getSettingBool("general.registration_open", true);
   if (!regOpen) {
     throw new AppError(403, "REGISTRATION_CLOSED", "New registrations are currently closed");
+  }
+
+  const username = input.username.trim().toLowerCase();
+  if (!USERNAME_RE.test(username)) {
+    throw new AppError(
+      400,
+      "INVALID_USERNAME",
+      "Username must start with a letter and be 3–30 letters, numbers, dots or underscores"
+    );
+  }
+  const phone = normalizePhone(input.phone);
+  if (!phone) {
+    throw new AppError(400, "INVALID_PHONE", "Enter a valid mobile number");
   }
 
   // Validate sponsor if a code was provided
@@ -53,6 +89,9 @@ export async function registerUser(input: RegisterInput): Promise<UserRow> {
   if (existing) {
     throw new AppError(409, "EMAIL_EXISTS", "An account with this email already exists");
   }
+  if (await findUserByUsername(username)) {
+    throw new AppError(409, "USERNAME_EXISTS", "This username is already taken");
+  }
 
   const password_hash = await argon2.hash(input.password, {
     type: argon2.argon2id,
@@ -71,28 +110,70 @@ export async function registerUser(input: RegisterInput): Promise<UserRow> {
     attempts++;
   } while (attempts < 10);
 
-  return tx(async (client) => {
-    const user = await createUser(client, {
-      email: input.email,
-      password_hash,
-      role: "user",
-      full_name: input.full_name,
-      phone: input.phone,
-      referral_code: myCode,
-      parent_id: parentId,
+  try {
+    return await tx(async (client) => {
+      // A mobile number is a login identifier, so it must belong to one account.
+      if (await lockAndCheckPhoneTaken(client, phone)) {
+        throw new AppError(409, "PHONE_EXISTS", "An account with this mobile number already exists");
+      }
+
+      const user = await createUser(client, {
+        email: input.email,
+        username,
+        password_hash,
+        role: "user",
+        full_name: input.full_name,
+        phone,
+        referral_code: myCode,
+        parent_id: parentId,
+      });
+
+      await initWalletBalance(client, user.id);
+      await initHoldings(client, user.id);
+
+      return user;
     });
+  } catch (err) {
+    // Lost a race with a concurrent sign-up for the same username / email.
+    if (isUniqueViolation(err, "idx_users_username")) {
+      throw new AppError(409, "USERNAME_EXISTS", "This username is already taken");
+    }
+    if (isUniqueViolation(err, "users_email_key")) {
+      throw new AppError(409, "EMAIL_EXISTS", "An account with this email already exists");
+    }
+    throw err;
+  }
+}
 
-    await initWalletBalance(client, user.id);
-    await initHoldings(client, user.id);
+// ── Profile ────────────────────────────────────────────────────────────────────
 
-    return user;
+/** Update the caller's own address / mobile number. */
+export async function updateOwnProfile(
+  userId: string,
+  data: { address?: string | null; phone?: string | null }
+): Promise<void> {
+  let phone = data.phone;
+  if (typeof phone === "string") {
+    const normalized = normalizePhone(phone);
+    if (!normalized) {
+      throw new AppError(400, "INVALID_PHONE", "Enter a valid mobile number");
+    }
+    phone = normalized;
+  }
+
+  await tx(async (client) => {
+    if (typeof phone === "string" && (await lockAndCheckPhoneTaken(client, phone, userId))) {
+      throw new AppError(409, "PHONE_EXISTS", "An account with this mobile number already exists");
+    }
+    await updateUserProfile(client, userId, { address: data.address, phone });
   });
 }
 
 // ── Login ──────────────────────────────────────────────────────────────────────
 
 export interface LoginInput {
-  email: string;
+  /** Username or mobile number — never an email address. */
+  identifier: string;
   password: string;
   ip?: string;
   userAgent?: string;
@@ -103,10 +184,15 @@ export interface LoginResult {
 }
 
 export async function loginUser(input: LoginInput): Promise<LoginResult> {
-  const user = await findUserByEmail(input.email);
+  const user = await findUserByLoginIdentifier(input.identifier);
+
+  // Lockout key: the account's email when the identifier matched an account (so
+  // attempts by username and by mobile number count together), otherwise the
+  // identifier as typed.
+  const lockKey = user?.email ?? input.identifier.trim().toLowerCase();
 
   // Check lockout before attempting password verification
-  const failedCount = await countRecentFailedLogins(input.email, LOCKOUT_WINDOW_MINUTES);
+  const failedCount = await countRecentFailedLogins(lockKey, LOCKOUT_WINDOW_MINUTES);
   if (failedCount >= MAX_FAILED_LOGINS) {
     throw new AppError(
       429,
@@ -117,19 +203,19 @@ export async function loginUser(input: LoginInput): Promise<LoginResult> {
 
   if (!user || user.deleted_at) {
     // Record failed attempt (don't reveal whether the user exists)
-    await recordLoginEvent({ email: input.email, success: false, ip: input.ip, userAgent: input.userAgent });
-    throw new AppError(401, "INVALID_CREDENTIALS", "Invalid email or password");
+    await recordLoginEvent({ email: lockKey, success: false, ip: input.ip, userAgent: input.userAgent });
+    throw new AppError(401, "INVALID_CREDENTIALS", INVALID_LOGIN_MESSAGE);
   }
 
   if (!user.is_active) {
-    await recordLoginEvent({ userId: user.id, email: input.email, success: false, ip: input.ip, userAgent: input.userAgent });
+    await recordLoginEvent({ userId: user.id, email: lockKey, success: false, ip: input.ip, userAgent: input.userAgent });
     throw new AppError(403, "ACCOUNT_DEACTIVATED", "Your account has been deactivated");
   }
 
   const valid = await argon2.verify(user.password_hash, input.password);
   if (!valid) {
-    await recordLoginEvent({ userId: user.id, email: input.email, success: false, ip: input.ip, userAgent: input.userAgent });
-    throw new AppError(401, "INVALID_CREDENTIALS", "Invalid email or password");
+    await recordLoginEvent({ userId: user.id, email: lockKey, success: false, ip: input.ip, userAgent: input.userAgent });
+    throw new AppError(401, "INVALID_CREDENTIALS", INVALID_LOGIN_MESSAGE);
   }
 
   await recordLoginEvent({ userId: user.id, email: user.email, success: true, ip: input.ip, userAgent: input.userAgent });
@@ -142,6 +228,7 @@ export async function loginUser(input: LoginInput): Promise<LoginResult> {
 
 export async function createSystemUser(data: {
   email: string;
+  username: string;
   password: string;
   role: Role;
   full_name: string;
@@ -160,6 +247,7 @@ export async function createSystemUser(data: {
   return tx(async (client) => {
     const user = await createUser(client, {
       email: data.email,
+      username: data.username.toLowerCase(),
       password_hash,
       role: data.role,
       full_name: data.full_name,

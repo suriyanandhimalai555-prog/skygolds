@@ -48,7 +48,7 @@ export function useLogout() {
 
 export function useForgotPassword() {
   return useMutation({
-    mutationFn: ({ email, note }: { email: string; note?: string }) =>
-      forgotPassword(email, note),
+    mutationFn: ({ identifier, note }: { identifier: string; note?: string }) =>
+      forgotPassword(identifier, note),
   });
 }

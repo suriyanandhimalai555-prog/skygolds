@@ -37,11 +37,11 @@ Open http://localhost:5173
 
 ## Default accounts (after seed)
 
-| Role | Email | Password |
+| Role | Username | Password |
 |---|---|---|
-| super_admin | admin@goldsilver.local | Admin@123456 |
-| verifier | verifier@goldsilver.local | Admin@123456 |
-| user | user@goldsilver.local | Admin@123456 |
+| super_admin | `admin` | Admin@123456 |
+| verifier | `verifier` | Admin@123456 |
+| user | `user` | Admin@123456 |
 
 > Change passwords immediately on any real deployment.
 

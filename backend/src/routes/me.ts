@@ -6,7 +6,8 @@ import { upload } from "../middleware/upload";
 import { AppError } from "../middleware/errorHandler";
 import { config } from "../config/env";
 import { getSignedDownloadUrl } from "../lib/storage";
-import { findUserById, updateUserProfile } from "../queries/users";
+import { findUserById } from "../queries/users";
+import { updateOwnProfile } from "../services/auth/authService";
 import { listUserKycDocuments } from "../queries/kyc";
 import { submitKyc, type KycDocType } from "../services/kyc/kycSubmitService";
 import { queryOne, query } from "../db/query";
@@ -81,7 +82,7 @@ router.patch("/profile", async (req: Request, res: Response, next) => {
       throw new AppError(400, "VALIDATION_ERROR", "Invalid profile data", parsed.error.flatten());
     }
 
-    await updateUserProfile(req.session.userId!, parsed.data);
+    await updateOwnProfile(req.session.userId!, parsed.data);
 
     const user = await findUserById(req.session.userId!);
     if (!user) {

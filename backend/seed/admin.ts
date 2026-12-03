@@ -15,6 +15,7 @@ async function seedAdmin() {
 
   const admin = await createSystemUser({
     email: "admin@goldsilver.local",
+    username: "admin",
     password: "Admin@123456",
     role: "super_admin",
     full_name: "Super Admin",
@@ -24,6 +25,7 @@ async function seedAdmin() {
 
   const verifier = await createSystemUser({
     email: "verifier@goldsilver.local",
+    username: "verifier",
     password: "Admin@123456",
     role: "verifier",
     full_name: "Deposit Verifier",
@@ -42,8 +44,8 @@ async function seedAdmin() {
 
   console.log("\n✅  Admin seed complete.\n");
   console.log("Accounts:");
-  console.log("  super_admin  admin@goldsilver.local    Admin@123456");
-  console.log("  verifier     verifier@goldsilver.local Admin@123456");
+  console.log("  super_admin  username: admin      Admin@123456");
+  console.log("  verifier     username: verifier   Admin@123456");
   console.log("\n⚠️   Change these passwords in production!\n");
 }
 

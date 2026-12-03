@@ -132,8 +132,9 @@ export function ProfilePage() {
         </CardHeader>
         <CardContent className="p-5 pt-3 space-y-2 text-sm">
           <Row label="Name" value={me?.user.full_name ?? "—"} />
+          <Row label="Username" value={me?.user.username ?? "—"} />
           <Row label="Email" value={me?.user.email ?? "—"} />
-          <Row label="Phone" value={me?.user.phone ?? "—"} />
+          <Row label="Mobile" value={me?.user.phone ?? "—"} />
           <Row label="Referral code" value={me?.user.referral_code ?? "—"} />
           <div className="flex items-center justify-between pt-1">
             <span className="text-muted">KYC status</span>

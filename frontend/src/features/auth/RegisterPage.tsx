@@ -3,7 +3,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Mail, Lock, User, Phone, Gift, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
+import { Mail, Lock, User, AtSign, Phone, Gift, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/Button";
@@ -16,16 +16,20 @@ import { resolveReferral } from "@/api/referral";
 import { useToast } from "@/components/ui/Toast";
 import { messageFromApiError } from "@/api/client";
 import { SessionUser } from "@/types";
+import { normalizePhone, USERNAME_RE } from "@/lib/phone";
 
 const schema = z
   .object({
     full_name: z.string().min(2, "Name must be at least 2 characters").max(100),
+    username: z
+      .string()
+      .trim()
+      .regex(USERNAME_RE, "Start with a letter; 3–30 letters, numbers, dots or underscores"),
     email: z.string().email("Enter a valid email address"),
     phone: z
       .string()
-      .regex(/^\+?[0-9]{7,15}$/, "Enter a valid phone number")
-      .optional()
-      .or(z.literal("")),
+      .min(1, "Mobile number is required")
+      .refine((v) => normalizePhone(v) !== null, "Enter a valid mobile number"),
     password: z
       .string()
       .min(8, "At least 8 characters")
@@ -110,9 +114,10 @@ export function RegisterPage() {
     mutationFn: (data: FormData) =>
       registerUser({
         email: data.email,
+        username: data.username,
         password: data.password,
         full_name: data.full_name,
-        phone: data.phone || undefined,
+        phone: data.phone,
         referral_code: data.referral_code || undefined,
       }),
     onSuccess: (data) => {
@@ -183,6 +188,31 @@ export function RegisterPage() {
             />
 
             <Input
+              label="Username"
+              type="text"
+              placeholder="Choose a username"
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+              required
+              leftIcon={<AtSign className="h-4 w-4" />}
+              hint="You will sign in with this username or your mobile number"
+              error={errors.username?.message}
+              {...register("username")}
+            />
+
+            <Input
+              label="Mobile number"
+              type="tel"
+              placeholder="98765 43210"
+              autoComplete="tel"
+              required
+              leftIcon={<Phone className="h-4 w-4" />}
+              error={errors.phone?.message}
+              {...register("phone")}
+            />
+
+            <Input
               label="Email address"
               type="email"
               placeholder="you@example.com"
@@ -191,17 +221,6 @@ export function RegisterPage() {
               leftIcon={<Mail className="h-4 w-4" />}
               error={errors.email?.message}
               {...register("email")}
-            />
-
-            <Input
-              label="Phone number"
-              type="tel"
-              placeholder="+91 98765 43210"
-              autoComplete="tel"
-              leftIcon={<Phone className="h-4 w-4" />}
-              hint="Optional — used for payouts"
-              error={errors.phone?.message}
-              {...register("phone")}
             />
 
             <Input

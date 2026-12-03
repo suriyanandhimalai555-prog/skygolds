@@ -131,7 +131,7 @@ export function UsersPage() {
               <input
                 type="text"
                 value={search}
-                placeholder="Name, email, or referral code…"
+                placeholder="Name, username, mobile, email, or referral code…"
                 onChange={(e) => handleSearch(e.target.value)}
                 className="border border-hairline rounded-lg bg-surface-2 text-content placeholder:text-muted pl-8 pr-3 py-1.5 text-sm w-64 focus:outline-none focus:ring-2 focus:ring-brand-500 transition-colors"
               />

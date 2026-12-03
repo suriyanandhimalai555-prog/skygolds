@@ -82,6 +82,7 @@ export async function listPasswordResetRequests(params: {
     `SELECT
        r.*,
        u.full_name  AS user_full_name,
+       u.username   AS user_username,
        u.phone      AS user_phone
      FROM password_reset_requests r
      LEFT JOIN users u ON u.id = r.user_id

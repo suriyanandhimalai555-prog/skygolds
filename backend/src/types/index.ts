@@ -14,6 +14,8 @@ export type Direction = "credit" | "debit";
 export interface User {
   id: string;
   email: string;
+  /** Login name. Null only for legacy rows created outside registration. */
+  username: string | null;
   role: Role;
   full_name: string;
   phone: string | null;
@@ -38,6 +40,7 @@ export interface UserRow extends User {
 // ── Auth ───────────────────────────────────────────────────────────────────────
 export interface RegisterBody {
   email: string;
+  username: string;
   password: string;
   full_name: string;
   phone?: string;
@@ -45,7 +48,8 @@ export interface RegisterBody {
 }
 
 export interface LoginBody {
-  email: string;
+  /** Username or mobile number. */
+  identifier: string;
   password: string;
 }
 
@@ -200,6 +204,7 @@ export interface PasswordResetRequestRow {
 /** Extended row returned by admin list — includes user contact details. */
 export interface AdminPasswordResetRow extends PasswordResetRequestRow {
   user_full_name: string | null;
+  user_username: string | null;
   user_phone: string | null;
 }
 

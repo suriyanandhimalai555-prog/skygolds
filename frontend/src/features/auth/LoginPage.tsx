@@ -3,15 +3,20 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Mail, Lock, Eye, EyeOff } from "lucide-react";
+import { User, Lock, Eye, EyeOff } from "lucide-react";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useLogin, useSession } from "@/hooks/useAuth";
 import { messageFromApiError } from "@/api/client";
+import { parseLoginIdentifier } from "@/lib/phone";
 
 const schema = z.object({
-  email: z.string().email("Enter a valid email"),
+  identifier: z
+    .string()
+    .trim()
+    .min(1, "Enter your username or mobile number")
+    .refine((v) => parseLoginIdentifier(v) !== null, "Enter a valid username or mobile number"),
   password: z.string().min(1, "Password is required"),
 });
 type FormData = z.infer<typeof schema>;
@@ -79,15 +84,17 @@ export function LoginPage() {
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
             <Input
-              label="Email address"
-              type="email"
-              placeholder="you@example.com"
-              autoComplete="email"
+              label="Username or mobile number"
+              type="text"
+              placeholder="Username or mobile number"
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
               autoFocus
               required
-              leftIcon={<Mail className="h-4 w-4" />}
-              error={errors.email?.message}
-              {...register("email")}
+              leftIcon={<User className="h-4 w-4" />}
+              error={errors.identifier?.message}
+              {...register("identifier")}
             />
 
             <div className="space-y-1.5">

@@ -18,6 +18,7 @@ async function seed() {
   // 1. super_admin (root user — no parent_id)
   const admin = await createSystemUser({
     email: "admin@goldsilver.local",
+    username: "admin",
     password: "Admin@123456",
     role: "super_admin",
     full_name: "Super Admin",
@@ -28,6 +29,7 @@ async function seed() {
   // 2. verifier (sponsored by admin)
   const verifier = await createSystemUser({
     email: "verifier@goldsilver.local",
+    username: "verifier",
     password: "Admin@123456",
     role: "verifier",
     full_name: "Deposit Verifier",
@@ -43,6 +45,7 @@ async function seed() {
   // 3. sample user (sponsored by admin)
   const user = await createSystemUser({
     email: "user@goldsilver.local",
+    username: "user",
     password: "Admin@123456",
     role: "user",
     full_name: "Sample User",
@@ -62,9 +65,9 @@ async function seed() {
 
   console.log("\n✅  Seed complete.\n");
   console.log("Default accounts:");
-  console.log("  super_admin  admin@goldsilver.local    Admin@123456");
-  console.log("  verifier     verifier@goldsilver.local Admin@123456");
-  console.log("  user         user@goldsilver.local     Admin@123456");
+  console.log("  super_admin  username: admin      Admin@123456");
+  console.log("  verifier     username: verifier   Admin@123456");
+  console.log("  user         username: user       Admin@123456");
   console.log("\n⚠️   Change these passwords before deploying to production!\n");
 }
 

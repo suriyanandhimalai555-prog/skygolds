@@ -3,7 +3,8 @@
  *
  * Flow:
  *   1. User POSTs /auth/forgot-password → requestPasswordReset → inserts a row.
- *      Always returns { ok: true } regardless of whether the email exists (no enumeration).
+ *      The user identifies the account by username or mobile number.
+ *      Always returns { ok: true } regardless of whether the account exists (no enumeration).
  *   2. Super-admin sees the queue at GET /admin/password-resets.
  *   3. Admin POSTs /admin/password-resets/:id/resolve with a new_password →
  *      resolvePasswordReset → hashes + writes in one tx.
@@ -14,7 +15,7 @@
 import argon2 from "argon2";
 import { tx } from "../../db/tx";
 import { AppError } from "../../middleware/errorHandler";
-import { findUserByEmail } from "../../queries/users";
+import { findUserByLoginIdentifier } from "./authService";
 import { setPasswordHash } from "../../queries/users";
 import {
   insertPasswordResetRequest,
@@ -60,23 +61,25 @@ async function auditLog(
 // ── requestPasswordReset ───────────────────────────────────────────────────────
 
 export interface RequestPasswordResetInput {
-  email: string;
+  /** Username or mobile number, as typed. */
+  identifier: string;
   note?: string;
   ip?: string;
 }
 
 /**
- * Submit a reset request. Always succeeds — never reveals whether the email
- * is registered (no account enumeration).
+ * Submit a reset request. Always succeeds — never reveals whether the account
+ * exists (no account enumeration).
  */
 export async function requestPasswordReset(
   input: RequestPasswordResetInput
 ): Promise<void> {
-  const user = await findUserByEmail(input.email);
-  // Insert regardless — admin still sees unknown-email attempts
+  const user = await findUserByLoginIdentifier(input.identifier);
+  // Insert regardless — admin still sees attempts for unknown accounts.
+  // The `email` column holds whatever identifier the requester typed.
   await insertPasswordResetRequest({
     userId: user?.id ?? null,
-    email: input.email,
+    email: input.identifier.trim(),
     note: input.note,
     ip: input.ip,
   });

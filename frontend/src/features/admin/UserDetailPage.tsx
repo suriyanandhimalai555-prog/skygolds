@@ -116,6 +116,7 @@ export function UserDetailPage() {
         <Card>
           <CardContent className="p-5 space-y-4">
             <SectionTitle>Profile</SectionTitle>
+            <LabeledValue label="Username"       value={user.username ?? "—"} />
             <LabeledValue label="Email"          value={user.email} />
             <LabeledValue label="Phone"          value={user.phone ?? "—"} />
             <LabeledValue label="Role"           value={<RoleBadge role={user.role} />} />
