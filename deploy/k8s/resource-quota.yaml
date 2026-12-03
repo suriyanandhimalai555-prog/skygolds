@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: gold-silver-quota
+  namespace: goldsliver
+spec:
+  hard:
+    requests.cpu: "750m"
+    limits.cpu: "2000m"
+    requests.memory: "768Mi"
+    limits.memory: "1536Mi"
+    pods: "8"
+    services: "5"
+    configmaps: "4"
+    secrets: "5"

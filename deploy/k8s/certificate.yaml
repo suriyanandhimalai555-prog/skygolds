@@ -1,0 +1,15 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: gold-silver-tls
+  namespace: goldsliver
+spec:
+  secretName: gold-silver-tls
+  issuerRef:
+    name: letsencrypt-prod
+    kind: ClusterIssuer
+    group: cert-manager.io
+  dnsNames:
+    - skygolds.com
+    - www.skygolds.com
+    - api.skygolds.com

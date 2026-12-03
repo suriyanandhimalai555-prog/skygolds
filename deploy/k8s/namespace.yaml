@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: goldsliver
+  labels:
+    app.kubernetes.io/part-of: gold-and-silver
+    app.kubernetes.io/managed-by: kubectl

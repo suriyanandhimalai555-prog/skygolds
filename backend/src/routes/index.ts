@@ -1,0 +1,44 @@
+import { Router } from "express";
+import authRoutes from "./auth";
+import meRoutes from "./me";
+import pricesRoutes from "./prices";
+import publicConfigRoutes from "./publicConfig";
+import publicReferralRoutes from "./publicReferral";
+import adminSettingsRoutes from "./adminSettings";
+import depositsRoutes from "./deposits";
+import referralsRoutes from "./referrals";
+import withdrawalsRoutes from "./withdrawals";
+import walletRoutes from "./wallet";
+import notificationsRoutes from "./notifications";
+import adminDepositsRoutes from "./adminDeposits";
+import adminWithdrawalsRoutes from "./adminWithdrawals";
+import adminUsersRoutes from "./adminUsers";
+import adminKycRoutes from "./adminKyc";
+import adminReferralRulesRoutes from "./adminReferralRules";
+import adminPasswordResetsRoutes from "./adminPasswordResets";
+import adminAuditLogsRoutes from "./adminAuditLogs";
+import adminReportsRoutes from "./adminReports";
+
+const router = Router();
+
+router.use("/auth", authRoutes);
+router.use("/me", meRoutes);
+router.use("/prices", pricesRoutes);
+router.use("/public", publicConfigRoutes);
+router.use("/public", publicReferralRoutes);
+router.use("/admin/settings", adminSettingsRoutes);
+router.use("/deposits", depositsRoutes);
+router.use("/referrals", referralsRoutes);
+router.use("/withdrawals", withdrawalsRoutes);
+router.use("/wallet", walletRoutes);
+router.use("/notifications", notificationsRoutes);
+router.use("/admin/deposits", adminDepositsRoutes);
+router.use("/admin/withdrawals", adminWithdrawalsRoutes);
+router.use("/admin/users", adminUsersRoutes);
+router.use("/admin/kyc", adminKycRoutes);
+router.use("/admin/referral-rules", adminReferralRulesRoutes);
+router.use("/admin/password-resets", adminPasswordResetsRoutes);
+router.use("/admin/audit-logs", adminAuditLogsRoutes);
+router.use("/admin/reports", adminReportsRoutes);
+
+export default router;

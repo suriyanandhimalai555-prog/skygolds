@@ -1,0 +1,46 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gold-silver-ingress
+  namespace: goldsliver
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - skygolds.com
+        - www.skygolds.com
+        - api.skygolds.com
+      secretName: gold-silver-tls
+  rules:
+    - host: skygolds.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gold-silver-frontend
+                port:
+                  number: 80
+    - host: www.skygolds.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gold-silver-frontend
+                port:
+                  number: 80
+    - host: api.skygolds.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gold-silver-backend
+                port:
+                  number: 3001

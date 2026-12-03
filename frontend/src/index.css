@@ -1,0 +1,191 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  /* ── CSS surface tokens (RGB channels only — for Tailwind / <alpha-value>) ── */
+  :root {
+    --canvas:    6 9 17;       /* #060911 — near-black, matches logo bg  */
+    --surface:   10 16 30;     /* #0A101E — panel / card background      */
+    --surface-2: 15 24 44;     /* #0F182C — elevated / input bg          */
+    --hairline:  24 38 66;     /* #182642 — subtle borders               */
+    --content:   226 238 252;  /* #E2EEFC — primary text (cool white)    */
+    --muted:     112 138 176;  /* #708AB0 — secondary / placeholder      */
+  }
+
+  /* Public pages: dark charcoal-navy body under the blue header bar. */
+  .theme-public {
+    --canvas:    18 21 28;     /* #12151C */
+    --surface:   26 31 41;     /* #1A1F29 */
+    --surface-2: 34 40 53;     /* #222835 */
+    --hairline:  45 53 70;     /* #2D3546 */
+  }
+
+  /* Member area: light, airy — grey canvas with white cards.
+     Toggled on <html> by UserShell so body, overscroll and toasts follow. */
+  .theme-light {
+    --canvas:    243 244 247;  /* #F3F4F7 page bg                        */
+    --surface:   255 255 255;  /* #FFFFFF cards                          */
+    --surface-2: 246 248 251;  /* #F6F8FB inputs / elevated              */
+    --hairline:  228 232 239;  /* #E4E8EF borders                        */
+    --content:   31 36 48;     /* #1F2430 primary text                   */
+    --muted:     104 113 130;  /* #687182 secondary text                 */
+    color-scheme: light;
+  }
+  .theme-light body { font-family: "Poppins", "Inter", ui-sans-serif, system-ui, sans-serif; }
+  .theme-light ::selection { color: rgb(var(--content)); }
+
+  /* ── Universal defaults ────────────────────────────────────────────────────── */
+  * {
+    @apply border-hairline;
+  }
+
+  html {
+    font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    @apply bg-canvas text-content;
+  }
+
+  /* ── Dark scrollbars ───────────────────────────────────────────────────────── */
+  ::-webkit-scrollbar        { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track  { @apply bg-canvas; }
+  ::-webkit-scrollbar-thumb  { @apply bg-hairline rounded-full; }
+  ::-webkit-scrollbar-thumb:hover { background-color: rgb(var(--surface-2)); }
+  .theme-light ::-webkit-scrollbar-thumb { background-color: rgb(0 0 0 / 0.18); }
+
+  /* ── Dark selection ────────────────────────────────────────────────────────── */
+  ::selection {
+    background-color: rgb(61 142 230 / 0.30);
+    color: rgb(var(--content));
+  }
+
+  /* ── Tabular numbers for money/amounts ─────────────────────────────────────── */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  /* ── Cards ──────────────────────────────────────────────────────────────────── */
+  .card {
+    @apply bg-surface rounded-2xl border border-hairline shadow-card;
+  }
+  /* Frosted-glass card for auth pages / overlays */
+  .card-glass {
+    @apply rounded-2xl border border-white/10 shadow-card backdrop-blur-xl;
+    background-color: rgb(var(--surface) / 0.75);
+  }
+
+  /* ── Page header ─────────────────────────────────────────────────────────────── */
+  .page-header {
+    @apply text-xl font-semibold text-content;
+  }
+
+  /* ── Status badges — dark alpha-tinted ──────────────────────────────────────── */
+  .badge-pending {
+    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium
+           border border-yellow-500/30;
+    background-color: rgb(234 179 8 / 0.12);
+    color: #fcd34d;
+  }
+  .badge-approved {
+    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium
+           border border-green-500/30;
+    background-color: rgb(34 197 94 / 0.12);
+    color: #86efac;
+  }
+  .badge-rejected {
+    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium
+           border border-red-500/30;
+    background-color: rgb(239 68 68 / 0.12);
+    color: #fca5a5;
+  }
+  .badge-cancelled {
+    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium
+           border border-hairline;
+    color: rgb(var(--muted));
+    background-color: rgb(var(--surface-2) / 0.6);
+  }
+  .badge-reversed {
+    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium
+           border border-purple-500/30;
+    background-color: rgb(168 85 247 / 0.12);
+    color: #d8b4fe;
+  }
+
+  /* ── Gradient text: brand blues ───────────────────────────────────────────── */
+  .text-gradient {
+    background-image: linear-gradient(135deg, #2f74cc 0%, #5aa6f0 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  /* ── Light theme: readable badge colours (dark-tuned ones vanish on white) ── */
+  .theme-light .badge-pending   { color: #92400e; background-color: #fef3c7; border-color: #fcd34d; }
+  .theme-light .badge-approved  { color: #166534; background-color: #dcfce7; border-color: #86efac; }
+  .theme-light .badge-rejected  { color: #991b1b; background-color: #fee2e2; border-color: #fca5a5; }
+  .theme-light .badge-reversed  { color: #6b21a8; background-color: #f3e8ff; border-color: #d8b4fe; }
+  .theme-light .card            { box-shadow: 0 1px 2px rgb(16 24 40 / 0.04), 0 4px 16px -6px rgb(16 24 40 / 0.08); }
+  .theme-light .card-glass      { background-color: rgb(255 255 255 / 0.9); border-color: rgb(var(--hairline)); }
+
+  /* ── Light theme: darken dark-tuned accent text, neutralise white overlays ── */
+  .theme-light .text-content\/80 { color: rgb(var(--content) / 0.85); }
+  .theme-light .text-red-300,   .theme-light .text-red-400    { color: #b91c1c; }
+  .theme-light .text-green-300, .theme-light .text-green-400  { color: #15803d; }
+  .theme-light .text-yellow-300,.theme-light .text-yellow-400 { color: #a16207; }
+  .theme-light .text-amber-300, .theme-light .text-amber-400  { color: #b45309; }
+  .theme-light .text-gold-300,  .theme-light .text-gold-400   { color: #b45309; }
+  .theme-light .text-brand-200, .theme-light .text-brand-300,
+  .theme-light .text-brand-400                                { color: #2f74cc; }
+  .theme-light .text-blue-300,  .theme-light .text-blue-400   { color: #1d4ed8; }
+  .theme-light .text-silver-400                               { color: #475569; }
+  .theme-light .text-gray-300,  .theme-light .text-gray-400   { color: #4b5563; }
+  .theme-light .text-teal-300,  .theme-light .text-teal-400   { color: #0f766e; }
+  .theme-light .text-purple-300 { color: #7e22ce; }
+  .theme-light .text-yellow-300\/80 { color: #854d0e; }
+  .theme-light .bg-white\/3, .theme-light .hover\:bg-white\/3:hover   { background-color: rgb(16 24 40 / 0.03); }
+  .theme-light .bg-white\/5, .theme-light .hover\:bg-white\/5:hover   { background-color: rgb(16 24 40 / 0.04); }
+  .theme-light .bg-white\/10, .theme-light .hover\:bg-white\/10:hover { background-color: rgb(16 24 40 / 0.06); }
+  .theme-light .ring-white\/5, .theme-light .ring-white\/10 { --tw-ring-color: rgb(16 24 40 / 0.08); }
+  .theme-light .border-white\/10 { border-color: rgb(var(--hairline)); }
+  .theme-light .bg-gray-700\/40 { background-color: #eef0f3; }
+  .theme-light .bg-teal-900\/40 { background-color: #ccfbf1; }
+  .theme-light .bg-gold-500\/15 { background-color: #fef3c7; }
+
+  /* ── Wide caps section heading with a short blue underline (public pages) ── */
+  .heading-wide {
+    @apply font-wide uppercase text-center text-white tracking-wide text-lg sm:text-2xl lg:text-3xl leading-tight;
+  }
+  .heading-wide .accent { @apply text-brand-400; }
+  .heading-wide::after {
+    content: "";
+    @apply block mx-auto mt-3 h-[3px] w-16 sm:w-24 rounded-full bg-brand-400;
+  }
+
+  /* ── Skeleton shimmer for loading states ────────────────────────────────────── */
+  .skeleton {
+    @apply rounded-lg;
+    background-color: rgb(var(--surface-2));
+    background-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.04) 50%,
+      transparent 100%
+    );
+    background-size: 200% 100%;
+    animation: shimmer 2s linear infinite;
+  }
+  .theme-light .skeleton {
+    background-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.05) 50%, transparent 100%);
+  }
+
+  /* ── Glow ring helper ────────────────────────────────────────────────────────── */
+  .glow-ring {
+    @apply ring-1 ring-brand-500/30 shadow-glow;
+  }
+}
