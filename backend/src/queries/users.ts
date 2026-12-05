@@ -85,7 +85,7 @@ export async function findSponsorByReferralCode(
 export async function createUser(
   client: TxClient,
   data: {
-    email: string;
+    email: string | null;
     username: string;
     password_hash: string;
     role: string;

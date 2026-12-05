@@ -58,7 +58,7 @@ function RejectDialog({
           <span className="font-medium text-content">{deposit.user_full_name}</span>{" "}
           ·{" "}
           <span className="font-medium text-content">{formatINRDisplay(deposit.amount_inr)}</span>{" "}
-          {deposit.metal}
+          wallet top-up
         </p>
         <div>
           <label className="block text-sm font-medium text-content mb-1">
@@ -123,17 +123,15 @@ export function DepositQueuePage() {
   const qc = useQueryClient();
 
   const [statusFilter, setStatusFilter] = useState<DepositStatus | "">("");
-  const [metalFilter,  setMetalFilter]  = useState<Metal | "">("");
   const [page,         setPage]         = useState(0);
   const [rejectTarget, setRejectTarget] = useState<AdminDepositRow | null>(null);
 
   const offset = page * PAGE_SIZE;
   const { data, isLoading, isFetching, refetch } = useQuery({
-    queryKey: ["admin-deposits", statusFilter, metalFilter, offset],
+    queryKey: ["admin-deposits", statusFilter, offset],
     queryFn: () =>
       listDepositsAdmin({
         status: statusFilter || undefined,
-        metal:  metalFilter  || undefined,
         limit:  PAGE_SIZE,
         offset,
       }),
@@ -193,16 +191,6 @@ export function DepositQueuePage() {
             <option value="approved">Approved</option>
             <option value="rejected">Rejected</option>
           </FilterSelect>
-          <FilterSelect
-            label="Metal"
-            value={metalFilter}
-            onChange={(v) => { setMetalFilter(v as Metal | ""); setPage(0); }}
-          >
-            <option value="">All</option>
-            {ALL_METALS.map((m) => (
-              <option key={m} value={m}>{metalLabel(m)}</option>
-            ))}
-          </FilterSelect>
         </CardContent>
       </Card>
 
@@ -237,9 +225,13 @@ export function DepositQueuePage() {
                       <p className="text-xs text-muted">{dep.user_email}</p>
                     </td>
                     <td className="px-4 py-3">
-                      <span className={metalChipClass(dep.metal as Metal)}>
-                        {metalLabel(dep.metal as Metal)}
-                      </span>
+                      {dep.metal ? (
+                        <span className={metalChipClass(dep.metal)}>{metalLabel(dep.metal)}</span>
+                      ) : (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-brand-500/10 text-brand-300 border border-brand-500/25">
+                          Wallet top-up
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-right font-medium tabular text-content">
                       {formatINRDisplay(dep.amount_inr)}

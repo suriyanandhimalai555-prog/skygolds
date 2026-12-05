@@ -1,7 +1,7 @@
 // Parameterized SQL only — no business logic.
 import { query, queryOne } from "../db/query";
 import type { TxClient } from "../db/tx";
-import type { DepositRow, DepositStatus, Metal } from "../types";
+import type { DepositKind, DepositRow, DepositStatus, Metal } from "../types";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -9,12 +9,16 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export interface AdminDepositRow extends DepositRow {
   user_full_name: string;
-  user_email: string;
+  user_email: string | null;
+  user_username: string | null;
+  user_phone: string | null;
   proof_stored_name: string | null;
   proof_mime_type: string | null;
 }
 
 export interface ListDepositsAdminOpts {
+  /** Defaults to wallet top-ups — the only kind that needs review. */
+  kind?: DepositKind;
   status?: DepositStatus;
   metal?: Metal;
   userId?: string;
@@ -25,9 +29,9 @@ export interface ListDepositsAdminOpts {
 export async function listDepositsAdmin(
   opts: ListDepositsAdminOpts
 ): Promise<AdminDepositRow[]> {
-  const conditions: string[] = [];
-  const params: unknown[] = [];
-  let idx = 1;
+  const conditions: string[] = [`d.kind = $1`];
+  const params: unknown[] = [opts.kind ?? "topup"];
+  let idx = 2;
 
   if (opts.status) {
     conditions.push(`d.status = $${idx++}`);
@@ -48,7 +52,9 @@ export async function listDepositsAdmin(
   const result = await query<AdminDepositRow>(
     `SELECT d.*,
             u.full_name  AS user_full_name,
-            u.email      AS user_email,
+            COALESCE(u.email::text, u.username::text, u.phone)      AS user_email,
+            u.username   AS user_username,
+            u.phone      AS user_phone,
             f.stored_name AS proof_stored_name,
             f.mime        AS proof_mime_type
      FROM deposits d
@@ -65,9 +71,9 @@ export async function listDepositsAdmin(
 export async function countDepositsAdmin(
   opts: Omit<ListDepositsAdminOpts, "limit" | "offset">
 ): Promise<number> {
-  const conditions: string[] = [];
-  const params: unknown[] = [];
-  let idx = 1;
+  const conditions: string[] = [`d.kind = $1`];
+  const params: unknown[] = [opts.kind ?? "topup"];
+  let idx = 2;
 
   if (opts.status) {
     conditions.push(`d.status = $${idx++}`);
@@ -100,7 +106,9 @@ export async function findAdminDepositById(id: string): Promise<AdminDepositRow 
   return queryOne<AdminDepositRow>(
     `SELECT d.*,
             u.full_name   AS user_full_name,
-            u.email       AS user_email,
+            COALESCE(u.email::text, u.username::text, u.phone)       AS user_email,
+            u.username    AS user_username,
+            u.phone       AS user_phone,
             f.stored_name AS proof_stored_name,
             f.mime        AS proof_mime_type
      FROM deposits d
@@ -144,31 +152,22 @@ export async function lockDepositForApproval(
 
 // ── Update deposit status ─────────────────────────────────────────────────────
 
+/** Mark a wallet top-up approved. The wallet credit is written by the caller. */
 export async function approveDepositRow(
   client: TxClient,
   id: string,
-  lockedRate: string,
-  gramsCredited: string,
-  reviewedBy: string,
-  /** Pass a Date when the rate is resolved at_approval; pass null for
-   *  at_submission to preserve the rate_locked_at stamped at submission. */
-  rateLockedAt: Date | null,
-  priceId: string | null
+  reviewedBy: string
 ): Promise<DepositRow> {
   const row = await client.queryOne<DepositRow>(
     `UPDATE deposits
-     SET status          = 'approved',
-         locked_rate     = $1::numeric,
-         grams_credited  = $2::numeric,
-         reviewed_by     = $3,
-         reviewed_at     = now(),
-         credited_at     = now(),
-         rate_locked_at  = COALESCE($4::timestamptz, rate_locked_at),
-         price_id        = $5,
-         updated_at      = now()
-     WHERE id = $6
+     SET status      = 'approved',
+         reviewed_by = $1,
+         reviewed_at = now(),
+         credited_at = now(),
+         updated_at  = now()
+     WHERE id = $2
      RETURNING *`,
-    [lockedRate, gramsCredited, reviewedBy, rateLockedAt, priceId, id]
+    [reviewedBy, id]
   );
   if (!row) throw new Error("approveDepositRow: no row returned");
   return row;

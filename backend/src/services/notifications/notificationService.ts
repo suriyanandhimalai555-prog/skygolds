@@ -17,14 +17,14 @@ import type { Metal, WithdrawalRow } from "../../types";
 const METAL_LABEL: Record<Metal, string> = {
   gold: "Gold",
   silver: "Silver",
-  platinum: "Platinum",
   usdt: "USDT",
+  diamond: "Diamond",
 };
 
-/** "1.234500 g Gold" or "12.500000 units USDT" (USDT is not measured in grams). */
+/** "1.234500 g Gold", "12.500000 units USDT" or "0.850000 ct Diamond". */
 function quantity(metal: Metal, grams: string): string {
-  const unit = metal === "usdt" ? "units" : "g";
-  return `${formatGrams(grams)} ${unit} ${METAL_LABEL[metal]}`;
+  const unit = metal === "usdt" ? "units" : metal === "diamond" ? "ct" : "g";
+  return `${formatGrams(grams)} ${unit} ${METAL_LABEL[metal] ?? metal}`;
 }
 
 const inr = (amount: string) => `₹${formatINRDisplay(amount)}`;
@@ -36,16 +36,31 @@ const clean = (reason: string) => reason.trim().replace(/[.\s]+$/, "");
 
 export async function notifyDepositApproved(
   client: TxClient,
-  dep: { id: string; user_id: string; metal: Metal; amount_inr: string },
-  gramsCredited: string
+  dep: { id: string; user_id: string; amount_inr: string }
 ): Promise<void> {
   await insertNotification(client, {
     userId: dep.user_id,
     type: "deposit_approved",
     title: "Deposit approved",
-    body: `Your ${inr(dep.amount_inr)} deposit was approved. ${quantity(dep.metal, gramsCredited)} has been added to your holdings.`,
+    body: `Your ${inr(dep.amount_inr)} deposit was approved and added to your wallet. You can now use it to buy or invest.`,
     refType: "deposit",
     refId: dep.id,
+  });
+}
+
+/** Sent to the buyer when a wallet purchase completes. */
+export async function notifyPurchaseCompleted(
+  client: TxClient,
+  p: { id: string; user_id: string; metal: Metal; amount_inr: string; units: string; lockInDays: number }
+): Promise<void> {
+  const lock = p.lockInDays > 0 ? ` It can be sold back after ${p.lockInDays} days.` : "";
+  await insertNotification(client, {
+    userId: p.user_id,
+    type: "purchase_completed",
+    title: "Purchase completed",
+    body: `You bought ${quantity(p.metal, p.units)} for ${inr(p.amount_inr)} from your wallet.${lock}`,
+    refType: "deposit",
+    refId: p.id,
   });
 }
 
@@ -89,7 +104,7 @@ export async function notifyCommissionEarned(
     userId: input.earnerId,
     type: "commission_earned",
     title: "Referral commission earned",
-    body: `You earned a commission from a level ${input.level} referral deposit. ${what}.`,
+    body: `You earned a commission from a level ${input.level} referral purchase. ${what}.`,
     refType: "deposit",
     refId: input.depositId,
   });

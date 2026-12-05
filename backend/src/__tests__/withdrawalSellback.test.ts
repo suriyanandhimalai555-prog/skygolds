@@ -29,8 +29,8 @@ function prices(stale = false): PriceBroadcast {
   return {
     gold:     snap("gold",   SELL_RATE),
     silver:   snap("silver", "75.0000"),
-    platinum: null,
     usdt:     null,
+    diamond:  null,
     broadcast_at: ts,
   };
 }

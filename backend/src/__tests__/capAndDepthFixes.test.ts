@@ -1,16 +1,22 @@
 /**
- * Regression tests for 5 fixes to commission cap and depth logic.
+ * Regression tests for fixes to commission cap and depth logic.
+ *
+ * Commissions are earned on wallet purchases (createPurchase), so each test
+ * funds the buyer's wallet and buys ₹10,000 of gold; commissions hang off the
+ * purchase row id.
  *
  * Fix #1: Cap bypass via rule supersede — cap sums must span all rule versions
  * Fix #2: IST timezone for cap windows — windows must use IST midnight, not UTC
  * Fix #3: Reversed commissions restore cap headroom
  * Fix #6: Rule max_depth governs ancestor walk depth, not global setting
- * Fix #7: rate_locked_at preserved in at_submission mode
+ *
+ * (Fix #7 — rate_locked_at preserved in at_submission mode — was removed: the
+ * at_submission rate lock no longer exists; purchases are instant.)
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { pool } from "../db/pool";
-import { approveDeposit } from "../services/deposits/approvalService";
+import { createPurchase } from "../services/purchases/purchaseService";
 import type { PriceBroadcast } from "../types";
 
 vi.mock("../services/prices/priceService", () => ({
@@ -31,7 +37,7 @@ function freshPrices(): PriceBroadcast {
   return {
     gold:     snap("gold",   MOCK_BUY_PRICE, "5880.0000", "5882.3529"),
     silver:   snap("silver", "75.0000",      "73.5000",   "73.5294"),
-    platinum: null, usdt: null, broadcast_at: ts,
+    usdt: null, diamond: null, broadcast_at: ts,
   };
 }
 
@@ -50,15 +56,31 @@ async function insertUser(parentId: string | null = null, isActive = true): Prom
   return r.rows[0].id;
 }
 
-async function insertPendingDeposit(userId: string): Promise<string> {
-  const n = ++seq;
-  const r = await pool.query<{ id: string }>(
-    `INSERT INTO deposits (user_id, metal, amount_inr, status, utr)
-     VALUES ($1, 'gold', 10000.00, 'pending', $2)
-     RETURNING id`,
-    [userId, `UTR_FIX_${n}_${Date.now()}`]
+/** Put spendable INR in a member's wallet (balance row + matching ledger credit). */
+async function fundWallet(userId: string, amountInr: string): Promise<void> {
+  await pool.query(
+    `INSERT INTO wallet_balances (user_id, balance_inr) VALUES ($1, $2::numeric)
+     ON CONFLICT (user_id) DO UPDATE SET balance_inr = wallet_balances.balance_inr + $2::numeric`,
+    [userId, amountInr]
   );
-  return r.rows[0].id;
+  await pool.query(
+    `INSERT INTO wallet_ledger (user_id, entry_type, direction, amount_inr, balance_after)
+     VALUES ($1, 'adjustment', 'credit', $2::numeric,
+             (SELECT balance_inr FROM wallet_balances WHERE user_id = $1))`,
+    [userId, amountInr]
+  );
+}
+
+/**
+ * Fund the wallet with ₹10,000 and spend it on gold (@ 6000 → 1.666666 g).
+ * Returns the purchase row id (what commissions.deposit_id points at).
+ */
+async function buyGold(userId: string): Promise<string> {
+  await fundWallet(userId, "10000.00");
+  const purchase = await createPurchase({
+    userId, product: "investment", metal: "gold", amountInr: "10000.00",
+  });
+  return purchase.id;
 }
 
 async function setSetting(key: string, jsonValue: string): Promise<void> {
@@ -82,24 +104,22 @@ async function enableLedgerTriggers(): Promise<void> {
   await pool.query("ALTER TABLE metal_ledger  ENABLE TRIGGER USER");
 }
 
-async function cleanupAll(userIds: string[], depositIds: string[]): Promise<void> {
-  if (depositIds.length === 0 && userIds.length === 0) return;
+/** Removes everything the given users own, including any purchase rows. */
+async function cleanupAll(userIds: string[]): Promise<void> {
+  if (userIds.length === 0) return;
   await disableLedgerTriggers();
   try {
-    if (depositIds.length > 0) {
-      await pool.query(`DELETE FROM commissions            WHERE deposit_id = ANY($1::uuid[])`, [depositIds]);
-      await pool.query(`DELETE FROM deposit_status_history WHERE deposit_id = ANY($1::uuid[])`, [depositIds]);
-      await pool.query(`DELETE FROM audit_logs             WHERE entity_id  = ANY($1::uuid[])`, [depositIds]);
-      await pool.query(`DELETE FROM deposits               WHERE id         = ANY($1::uuid[])`, [depositIds]);
-    }
-    if (userIds.length > 0) {
-      await pool.query(`DELETE FROM wallet_ledger   WHERE user_id = ANY($1::uuid[])`, [userIds]);
-      await pool.query(`DELETE FROM metal_ledger    WHERE user_id = ANY($1::uuid[])`, [userIds]);
-      await pool.query(`DELETE FROM holdings        WHERE user_id = ANY($1::uuid[])`, [userIds]);
-      await pool.query(`DELETE FROM wallet_balances WHERE user_id = ANY($1::uuid[])`, [userIds]);
-      await pool.query(`DELETE FROM notifications WHERE user_id      = ANY($1::uuid[])`, [userIds]);
-      await pool.query(`DELETE FROM users           WHERE id      = ANY($1::uuid[])`, [userIds]);
-    }
+    const deps = `(SELECT id FROM deposits WHERE user_id = ANY($1::uuid[]))`;
+    await pool.query(`DELETE FROM commissions            WHERE deposit_id IN ${deps}`, [userIds]);
+    await pool.query(`DELETE FROM deposit_status_history WHERE deposit_id IN ${deps}`, [userIds]);
+    await pool.query(`DELETE FROM audit_logs             WHERE entity_id  IN ${deps}`, [userIds]);
+    await pool.query(`DELETE FROM deposits               WHERE user_id = ANY($1::uuid[])`, [userIds]);
+    await pool.query(`DELETE FROM wallet_ledger   WHERE user_id = ANY($1::uuid[])`, [userIds]);
+    await pool.query(`DELETE FROM metal_ledger    WHERE user_id = ANY($1::uuid[])`, [userIds]);
+    await pool.query(`DELETE FROM holdings        WHERE user_id = ANY($1::uuid[])`, [userIds]);
+    await pool.query(`DELETE FROM wallet_balances WHERE user_id = ANY($1::uuid[])`, [userIds]);
+    await pool.query(`DELETE FROM notifications WHERE user_id      = ANY($1::uuid[])`, [userIds]);
+    await pool.query(`DELETE FROM users           WHERE id      = ANY($1::uuid[])`, [userIds]);
   } finally {
     await enableLedgerTriggers();
   }
@@ -117,13 +137,13 @@ describe("Fix #1 — daily cap total carries across a rule version publish", () 
     sponsor   = await insertUser(null);
     depositor = await insertUser(sponsor);
     // Daily cap ₹600; L1 raw commission = 5% × ₹10000 = ₹500.
-    // Two deposits would total ₹1000 raw > ₹600 daily cap.
+    // Two purchases would total ₹1000 raw > ₹600 daily cap.
     await setCapDaily("600.00");
   });
 
   afterEach(async () => {
     // Clean up commissions first (they FK-reference rule v2), then delete rule v2.
-    await cleanupAll([depositor, sponsor], [dep1, dep2].filter(Boolean));
+    await cleanupAll([depositor, sponsor]);
     if (ruleV2Id) {
       await pool.query(`DELETE FROM referral_rule_levels WHERE rule_id = $1`, [ruleV2Id]);
       await pool.query(`DELETE FROM referral_rules       WHERE id      = $1`, [ruleV2Id]);
@@ -134,8 +154,7 @@ describe("Fix #1 — daily cap total carries across a rule version publish", () 
 
   it("counts commissions under rule v1 against rule v2 daily cap (no per-version reset)", async () => {
     // --- Deposit 1 under rule v1: L1 earns ₹500 (daily cap ₹600; ₹100 remaining) ---
-    dep1 = await insertPendingDeposit(depositor);
-    await approveDeposit(dep1, sponsor);
+    dep1 = await buyGold(depositor);
 
     const c1 = await pool.query<{ amount_inr: string }>(
       `SELECT amount_inr FROM commissions WHERE deposit_id = $1 AND earner_id = $2`,
@@ -166,14 +185,15 @@ describe("Fix #1 — daily cap total carries across a rule version publish", () 
     );
 
     // --- Deposit 2 under rule v2: cross-version cap sum must count v1 earnings ---
-    dep2 = await insertPendingDeposit(depositor);
-    await approveDeposit(dep2, sponsor);
+    dep2 = await buyGold(depositor);
 
-    const c2 = await pool.query<{ amount_inr: string }>(
-      `SELECT amount_inr FROM commissions WHERE deposit_id = $1 AND earner_id = $2`,
+    const c2 = await pool.query<{ amount_inr: string; rule_id: string }>(
+      `SELECT amount_inr, rule_id FROM commissions WHERE deposit_id = $1 AND earner_id = $2`,
       [dep2, sponsor]
     );
     expect(c2.rows).toHaveLength(1);
+    // The second purchase really was paid under rule v2
+    expect(c2.rows[0].rule_id).toBe(ruleV2Id);
     // Fix:  cap sum includes v1 earnings (₹500) → remaining = ₹100 → earns ₹100
     // Bug:  cap sum scoped to v2 only (₹0) → remaining = ₹600 → earns ₹500
     expect(c2.rows[0].amount_inr).toBe("100.00");
@@ -184,7 +204,7 @@ describe("Fix #1 — daily cap total carries across a rule version publish", () 
 
 describe("Fix #2 — cap window boundary is IST midnight, not UTC midnight", () => {
   let sponsor: string, depositor: string;
-  let anchorDepId = "";  // approved deposit used as FK for the seeded commission
+  let anchorDepId = "";  // completed purchase row used as FK for the seeded commission
   let newDepId = "";
 
   beforeEach(async () => {
@@ -194,12 +214,12 @@ describe("Fix #2 — cap window boundary is IST midnight, not UTC midnight", () 
     // Daily cap ₹600; L1 raw = ₹500. Seed ₹400 at IST-day start (always before UTC midnight).
     await setCapDaily("600.00");
 
-    // Insert an approved-status deposit as FK anchor (no ledger writes needed).
+    // Insert a completed purchase row as FK anchor (no ledger writes needed).
     const r = await pool.query<{ id: string }>(
-      `INSERT INTO deposits (user_id, metal, amount_inr, status, utr)
-       VALUES ($1, 'gold', 10000.00, 'approved', $2)
+      `INSERT INTO deposits (user_id, kind, product, metal, amount_inr, status, locked_rate, grams_credited)
+       VALUES ($1, 'purchase', 'investment', 'gold', 10000.00, 'approved', 6000.0000, 1.666666)
        RETURNING id`,
-      [depositor, `UTR_IST_ANC_${Date.now()}`]
+      [depositor]
     );
     anchorDepId = r.rows[0].id;
 
@@ -229,18 +249,14 @@ describe("Fix #2 — cap window boundary is IST midnight, not UTC midnight", () 
 
   afterEach(async () => {
     await setCapDaily(null);
-    await cleanupAll(
-      [depositor, sponsor],
-      [newDepId, anchorDepId].filter(Boolean)
-    );
+    await cleanupAll([depositor, sponsor]);
   });
 
   it("counts a commission earned after IST midnight (before UTC midnight) against today's IST cap", async () => {
     // Seeded: ₹400 commission in today's IST day.
-    // IST-aware cap: ₹600 − ₹400 = ₹200 remaining → new deposit commission = min(₹500, ₹200) = ₹200
+    // IST-aware cap: ₹600 − ₹400 = ₹200 remaining → new purchase commission = min(₹500, ₹200) = ₹200
     // UTC-only cap (the bug): seeded ₹400 falls before UTC midnight → remaining = ₹600 → earns ₹500
-    newDepId = await insertPendingDeposit(depositor);
-    await approveDeposit(newDepId, sponsor);
+    newDepId = await buyGold(depositor);
 
     const comm = await pool.query<{ amount_inr: string }>(
       `SELECT amount_inr FROM commissions WHERE deposit_id = $1 AND earner_id = $2`,
@@ -261,19 +277,18 @@ describe("Fix #3 — reversed commission does not permanently consume cap headro
     vi.mocked(getLatestPrices).mockReturnValue(freshPrices());
     sponsor   = await insertUser(null);
     depositor = await insertUser(sponsor);
-    // Daily cap = ₹500 (exactly equal to the raw L1 commission per ₹10000 deposit)
+    // Daily cap = ₹500 (exactly equal to the raw L1 commission per ₹10000 purchase)
     await setCapDaily("500.00");
   });
 
   afterEach(async () => {
     await setCapDaily(null);
-    await cleanupAll([depositor, sponsor], [dep1, dep2].filter(Boolean));
+    await cleanupAll([depositor, sponsor]);
   });
 
   it("restores cap headroom after a commission is reversed", async () => {
-    // Deposit 1: sponsor hits the daily cap exactly
-    dep1 = await insertPendingDeposit(depositor);
-    await approveDeposit(dep1, sponsor);
+    // Purchase 1: sponsor hits the daily cap exactly
+    dep1 = await buyGold(depositor);
 
     const c1 = await pool.query<{ amount_inr: string }>(
       `SELECT amount_inr FROM commissions WHERE deposit_id = $1 AND earner_id = $2`,
@@ -287,9 +302,8 @@ describe("Fix #3 — reversed commission does not permanently consume cap headro
       [dep1, sponsor]
     );
 
-    // Deposit 2: cap headroom should be fully restored
-    dep2 = await insertPendingDeposit(depositor);
-    await approveDeposit(dep2, sponsor);
+    // Purchase 2: cap headroom should be fully restored
+    dep2 = await buyGold(depositor);
 
     const c2 = await pool.query<{ amount_inr: string }>(
       `SELECT amount_inr FROM commissions WHERE deposit_id = $1 AND earner_id = $2`,
@@ -315,18 +329,17 @@ describe("Fix #6 — ancestor walk uses rule.max_depth, not global referral.max_
     l2        = await insertUser(l3);
     l1        = await insertUser(l2);
     depositor = await insertUser(l1);
-    depositId = await insertPendingDeposit(depositor);
     // Set global max_depth = 2 (less than the seeded rule's max_depth = 3)
     await setSetting("referral.max_depth", "2");
   });
 
   afterEach(async () => {
     await setSetting("referral.max_depth", "3"); // restore seeded default
-    await cleanupAll([depositor, l1, l2, l3], [depositId].filter(Boolean));
+    await cleanupAll([depositor, l1, l2, l3]);
   });
 
   it("pays the L3 ancestor even when global max_depth is 2 (rule max_depth = 3 governs)", async () => {
-    await approveDeposit(depositId, l1);
+    depositId = await buyGold(depositor);
 
     const comms = await pool.query<{ earner_id: string; level: number; amount_inr: string }>(
       `SELECT earner_id, level, amount_inr FROM commissions
@@ -337,49 +350,5 @@ describe("Fix #6 — ancestor walk uses rule.max_depth, not global referral.max_
     // Bug:  global max_depth=2 governs → only 2 levels walked → L3 not fetched, earns nothing
     expect(comms.rows).toHaveLength(3);
     expect(comms.rows[2]).toMatchObject({ earner_id: l3, level: 3, amount_inr: "100.00" });
-  });
-});
-
-// ── Fix #7: rate_locked_at preserved in at_submission mode ────────────────────
-
-describe("Fix #7 — rate_locked_at not overwritten in at_submission mode", () => {
-  let userId = "";
-  let depositId = "";
-
-  beforeEach(async () => {
-    vi.mocked(getLatestPrices).mockReturnValue(freshPrices());
-    await setSetting("deposit.rate_lock_mode", '"at_submission"');
-    userId = await insertUser(null);
-  });
-
-  afterEach(async () => {
-    await setSetting("deposit.rate_lock_mode", '"at_approval"');
-    await cleanupAll([userId], [depositId].filter(Boolean));
-  });
-
-  it("preserves the submission rate_locked_at and does not overwrite it with approval time", async () => {
-    // Submission happened 30 minutes ago; rate was locked at ₹5000.
-    const submissionTime = new Date(Date.now() - 30 * 60_000);
-    const r = await pool.query<{ id: string }>(
-      `INSERT INTO deposits (user_id, metal, amount_inr, status, utr, locked_rate, rate_locked_at)
-       VALUES ($1, 'gold', 10000.00, 'pending', $2, '5000.0000', $3::timestamptz)
-       RETURNING id`,
-      [userId, `UTR_RTS_${Date.now()}`, submissionTime.toISOString()]
-    );
-    depositId = r.rows[0].id;
-
-    const approvalStart = Date.now();
-    const result = await approveDeposit(depositId, userId);
-
-    // rate_locked_at must equal the submission timestamp, not the approval time.
-    const lockedAt = new Date(result.rate_locked_at!).getTime();
-    // Must be close to the submission time (within 5 s)
-    expect(Math.abs(lockedAt - submissionTime.getTime())).toBeLessThan(5_000);
-    // Must NOT be the approval time (approval is ≥ 30 min after submission)
-    expect(lockedAt).toBeLessThan(approvalStart);
-    // Also assert the locked_rate is the submission rate, not the cache price
-    expect(result.locked_rate).toBe("5000.0000");
-    // floor6(10000 / 5000) = 2.000000 (not 1.666666 from the ₹6000 cache price)
-    expect(result.grams_credited).toBe("2.000000");
   });
 });

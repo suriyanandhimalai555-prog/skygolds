@@ -51,38 +51,71 @@ db/               pool, tx() wrapper, query helper
 
 ---
 
-## Deposit approval transaction (the most critical flow)
+## Money flow: deposit → wallet → purchase
 
-The approval service runs **everything in one PostgreSQL transaction**:
+Members never buy directly with a bank transfer. Money goes into the INR wallet first, then is spent from the wallet.
+
+Both steps are stored in the `deposits` table, distinguished by `kind`:
+
+| `kind` | What it is | Status | Has |
+|---|---|---|---|
+| `topup` | Money sent to the platform (UTR + proof screenshot) | `pending` until an admin approves | `utr`; no metal |
+| `purchase` | An instant buy paid from the wallet | created already `approved` | `product`, `metal`, `locked_rate`, `grams_credited`, `locked_until`; no UTR |
+
+Commissions, lock-in and reports all hang off the `purchase` row (`commissions.deposit_id`).
+
+### Deposit approval (wallet top-up) — `services/deposits/approvalService.ts`
 
 ```
 BEGIN
   SELECT … FROM deposits WHERE id = $1 FOR UPDATE   -- lock; prevent double-approve
-  → assert status = 'pending' (return existing if already approved — idempotent)
-  → read latest price from in-memory cache; assert age < stale_threshold_minutes
-  → resolve locked_rate (at_approval or at_submission per rate_lock_mode setting)
-  → grams = floor6(amount_inr / locked_rate)
-  → FOR EACH affected earner (depositor + all upline ancestors):
-      SELECT … FROM holdings / wallet_balances WHERE user_id = $x FOR UPDATE  -- lock balance rows
-      (lock in ascending user_id order to prevent deadlocks)
-  → INSERT INTO metal_ledger (depositor credit)
-  → UPDATE holdings (depositor)
-  → run referral engine (see below)
-  → UPDATE deposits SET status = 'approved', grams_credited = …, locked_rate = …
-  → INSERT INTO deposit_status_history
-  → INSERT INTO audit_logs
+  → assert kind = 'topup' and status = 'pending' (return existing if already approved — idempotent)
+  → SELECT … FROM wallet_balances WHERE user_id = $x FOR UPDATE
+  → INSERT INTO wallet_ledger ('deposit' credit) + UPDATE wallet_balances
+  → UPDATE deposits SET status = 'approved'
+  → INSERT INTO deposit_status_history, notifications, audit_logs
 COMMIT
 ```
 
-A failure at any step rolls back everything. A second approval attempt returns the existing result and does nothing.
+No price is read, no metal is credited and no commission is paid here.
+
+### Purchase (the most critical flow) — `services/purchases/purchaseService.ts`
+
+```
+BEGIN
+  → read latest price from in-memory cache; assert not stale
+  → coins/bars:  units = weight × quantity;  amount = ceil2(units × buy_price)
+    investment:  amount given;               units  = floor6(amount / buy_price)
+  → FOR EACH affected user (buyer + all upline ancestors), ascending user_id:
+      SELECT … FROM holdings / wallet_balances … FOR UPDATE
+  → assert buyer wallet balance >= amount
+  → INSERT INTO deposits (kind = 'purchase', status = 'approved', locked_until = now() + lock_in_days)
+  → INSERT INTO wallet_ledger ('purchase' debit) + UPDATE wallet_balances
+  → INSERT INTO metal_ledger ('purchase' credit) + UPDATE holdings
+  → run referral engine (see below)
+  → INSERT INTO notifications, audit_logs
+COMMIT
+```
+
+A failure at any step rolls back everything. The request body never carries a price, a total or a balance.
+
+### Products
+
+- **Buy page** — `gold_coin`, `silver_coin`, `gold_bar`, `silver_bar`: fixed weights from the `purchase.*_weights` settings.
+- **Invest page** — `investment` in gold, silver, USDT or diamond by rupee amount, bounded by `deposit.min/max_amount_{asset}_inr`.
+- **Diamond (VIP)** has no market feed: buy/sell price per carat are the settings `price.diamond_buy_price_per_carat` / `price.diamond_sell_price_per_carat`. A buy price of 0 means it is not on sale.
+
+### Lock-in
+
+Every purchase gets `locked_until = now() + purchase.lock_in_days`. Sell-back (`requestSellBack`) refuses to sell more than `holding − Σ grams_credited of purchases still locked`, computed under the holding row lock. Wallet cash (unused top-ups, commissions) is not locked.
 
 ---
 
 ## Referral engine
 
-Runs inside the approval transaction (never outside it):
+Runs inside the purchase transaction (never outside it) — commissions are earned when a member buys, not when they top up. Code: `services/referrals/referralEngine.ts`.
 
-1. Recursive CTE on `users.parent_id` from the depositor upward, up to `max_depth` (from settings or active rule).
+1. Recursive CTE on `users.parent_id` from the buyer upward, up to `max_depth` (from settings or active rule).
 2. Pick the `referral_rules` row where `effective_from <= credited_at <= effective_to` (or effective_to IS NULL) and `is_active = true`.
 3. For each eligible ancestor at level L:
    - Check activation rules (sponsor_min_own_purchase, is_active).
@@ -139,7 +172,7 @@ frontend usePrice hook
   └─ fallback: polling GET /prices every 10s when socket is down
 ```
 
-**The browser NEVER computes the buy/sell rate.** Deposit approval always reads the server-side in-memory cache. If the cache is stale (older than stale_threshold_minutes), approval is blocked.
+**The browser NEVER computes the buy/sell rate.** Purchases and sell-backs always read the server-side in-memory cache. If the cache is stale (older than stale_threshold_minutes), they are blocked. Diamond is the exception: its price comes from settings, so it is never stale.
 
 ---
 
@@ -190,10 +223,10 @@ cd frontend && npm run test:e2e  # Playwright
 | Use `Number()`, `parseFloat()`, or `+str` on money/grams | JavaScript floats silently lose precision; e.g., `0.1 + 0.2 !== 0.3`. Always use `decimal.js`. |
 | Read a price from the request body to compute grams | The browser can send any number. Only the server-side cache is authoritative. |
 | Edit a `wallet_ledger` or `metal_ledger` row | These tables are append-only; the DB trigger will reject the change. Create a reversing entry instead. |
-| Calculate commissions outside an open database transaction | Another request can approve the same deposit concurrently. The row lock in the approval tx is what prevents double-crediting. |
+| Calculate commissions outside an open database transaction | Concurrent purchases can share an upline ancestor. The balance-row locks in the purchase tx are what prevent double-crediting. |
 | Read a user's balance from anywhere but the ledger / maintained balance table | `SELECT SUM(...)` or `SELECT balance FROM wallet_balances` — never a client-supplied balance. |
 | Hardcode any percentage, fee, limit, or payment detail | Every business value is an admin-editable setting. |
-| Skip the `FOR UPDATE` lock before writing a ledger entry | Two concurrent approvals sharing an upline ancestor will both see the same prior balance and both over-credit. |
+| Skip the `FOR UPDATE` lock before writing a ledger entry | Two concurrent purchases sharing an upline ancestor will both see the same prior balance and both over-credit. |
 | Return an unbounded list from any endpoint | Every list endpoint is paginated with a max page size. |
 | Run a recursive CTE without a depth limit | A pathological tree (depth 10,000) will bring down Postgres. Always `LIMIT max_depth`. |
 | Call `gen_random_uuid()` from Node for a primary key | Use Postgres `DEFAULT gen_random_uuid()`. Node UUIDs bypass the DB default and can conflict with sequences. |

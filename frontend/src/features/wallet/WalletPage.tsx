@@ -5,8 +5,9 @@
  *              because balance_after is a per-(user,metal) running balance).
  */
 import { useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Wallet, Coins, ArrowDownLeft, ArrowUpRight, TrendingUp, ChevronLeft, ChevronRight } from "lucide-react";
+import { Wallet, Coins, ArrowDownLeft, ArrowUpRight, TrendingUp, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { TableBodySkeleton } from "@/components/ui/Skeleton";
@@ -19,6 +20,8 @@ import type { Metal, WalletSummary, WalletLedgerRow, MetalLedgerRow } from "@/ty
 const PAGE_SIZE = 20;
 
 const ENTRY_LABEL: Record<string, string> = {
+  deposit: "Money added",
+  purchase: "Purchase",
   commission: "Commission",
   withdrawal: "Withdrawal",
   reversal: "Refund",
@@ -28,7 +31,7 @@ const ENTRY_LABEL: Record<string, string> = {
 };
 const entryLabel = (t: string) => ENTRY_LABEL[t] ?? t;
 
-const WALLET_ENTRY_TYPES = ["commission", "withdrawal", "reversal", "adjustment", "sell_back"];
+const WALLET_ENTRY_TYPES = ["deposit", "purchase", "commission", "withdrawal", "reversal", "adjustment", "sell_back"];
 
 function StatCard({ icon: Icon, label, value, accent }: {
   icon: React.ElementType; label: string; value: string; accent?: string;
@@ -85,9 +88,14 @@ export function WalletPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-bold font-display text-content">Wallet &amp; Ledger</h1>
-        <p className="text-sm text-muted mt-0.5">Your cash balance, metal holdings, and full transaction history.</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold font-display text-content">Wallet &amp; Ledger</h1>
+          <p className="text-sm text-muted mt-0.5">Your cash balance, holdings, and full transaction history.</p>
+        </div>
+        <Link to="/wallet/add">
+          <Button size="sm"><Plus className="h-4 w-4" />Add money</Button>
+        </Link>
       </div>
 
       {/* Tabs */}

@@ -1,34 +1,109 @@
 // Parameterized SQL only — no business logic.
 import { query, queryOne } from "../db/query";
 import type { TxClient } from "../db/tx";
-import type { DepositRow } from "../types";
+import type { DepositKind, DepositRow, Metal, PurchaseProduct } from "../types";
 
 // ── Create ────────────────────────────────────────────────────────────────────
 
 export interface CreateDepositInput {
   userId: string;
-  metal: "gold" | "silver" | "platinum" | "usdt";
   amountInr: string;
   utr: string;
-  /** Buy rate captured at submission when rate_lock_mode = 'at_submission'. */
-  lockedRate?: string | null;
 }
 
+/** A wallet top-up request: pending until an admin approves it. */
 export async function createDeposit(
   client: TxClient,
   input: CreateDepositInput
 ): Promise<DepositRow> {
-  // rate_locked_at is stamped only when a submission rate is actually captured,
-  // so approval can tell a real lock apart from an absent one.
   const row = await client.queryOne<DepositRow>(
-    `INSERT INTO deposits (user_id, metal, amount_inr, utr, locked_rate, rate_locked_at)
-     VALUES ($1, $2, $3::numeric, $4, $5::numeric,
-             CASE WHEN $5::numeric IS NULL THEN NULL ELSE now() END)
+    `INSERT INTO deposits (user_id, kind, amount_inr, utr)
+     VALUES ($1, 'topup', $2::numeric, $3)
      RETURNING *`,
-    [input.userId, input.metal, input.amountInr, input.utr, input.lockedRate ?? null]
+    [input.userId, input.amountInr, input.utr]
   );
   if (!row) throw new Error("createDeposit: no row returned");
   return row;
+}
+
+export interface CreatePurchaseInput {
+  userId: string;
+  product: PurchaseProduct;
+  metal: Metal;
+  quantity: number | null;
+  unitWeight: string | null;
+  amountInr: string;
+  rate: string;
+  units: string;
+  priceId: string | null;
+  lockInDays: number;
+}
+
+/**
+ * A purchase paid from the wallet. Inserted already 'approved' — the caller
+ * debits the wallet and credits the holding in the same transaction.
+ */
+export async function createPurchase(
+  client: TxClient,
+  input: CreatePurchaseInput
+): Promise<DepositRow> {
+  const row = await client.queryOne<DepositRow>(
+    `INSERT INTO deposits
+       (user_id, kind, product, metal, quantity, unit_weight, amount_inr,
+        status, locked_rate, grams_credited, price_id,
+        rate_locked_at, reviewed_at, credited_at, locked_until)
+     VALUES ($1, 'purchase', $2, $3, $4, $5::numeric, $6::numeric,
+             'approved', $7::numeric, $8::numeric, $9,
+             now(), now(), now(), now() + make_interval(days => $10::int))
+     RETURNING *`,
+    [
+      input.userId,
+      input.product,
+      input.metal,
+      input.quantity,
+      input.unitWeight,
+      input.amountInr,
+      input.rate,
+      input.units,
+      input.priceId,
+      input.lockInDays,
+    ]
+  );
+  if (!row) throw new Error("createPurchase: no row returned");
+  return row;
+}
+
+/**
+ * Units of `metal` the user bought that are still inside their lock-in window.
+ * Call with the holding row already locked so the figure cannot move.
+ */
+export async function getLockedUnits(
+  client: TxClient,
+  userId: string,
+  metal: Metal
+): Promise<string> {
+  const row = await client.queryOne<{ locked: string }>(
+    `SELECT COALESCE(SUM(grams_credited), 0)::text AS locked
+     FROM deposits
+     WHERE user_id = $1 AND metal = $2 AND kind = 'purchase'
+       AND status = 'approved' AND locked_until > now()`,
+    [userId, metal]
+  );
+  return row?.locked ?? "0";
+}
+
+/** Locked units per asset, for display. */
+export async function getLockedUnitsByMetal(
+  userId: string
+): Promise<{ metal: Metal; locked: string; next_unlock_at: string | null }[]> {
+  const res = await query<{ metal: Metal; locked: string; next_unlock_at: string | null }>(
+    `SELECT metal, COALESCE(SUM(grams_credited), 0)::text AS locked, MIN(locked_until) AS next_unlock_at
+     FROM deposits
+     WHERE user_id = $1 AND kind = 'purchase' AND status = 'approved' AND locked_until > now()
+     GROUP BY metal`,
+    [userId]
+  );
+  return res.rows;
 }
 
 export async function insertStatusHistory(
@@ -63,25 +138,30 @@ export async function findDepositByUtr(utr: string): Promise<DepositRow | null> 
 
 export async function listDepositsByUser(
   userId: string,
+  kind: DepositKind,
   limit: number,
   offset: number,
   status?: string
 ): Promise<DepositRow[]> {
   const res = await query<DepositRow>(
     `SELECT * FROM deposits
-     WHERE user_id = $1 ${status ? "AND status = $4" : ""}
+     WHERE user_id = $1 AND kind = $2 ${status ? "AND status = $5" : ""}
      ORDER BY submitted_at DESC
-     LIMIT $2 OFFSET $3`,
-    status ? [userId, limit, offset, status] : [userId, limit, offset]
+     LIMIT $3 OFFSET $4`,
+    status ? [userId, kind, limit, offset, status] : [userId, kind, limit, offset]
   );
   return res.rows;
 }
 
-export async function countDepositsByUser(userId: string, status?: string): Promise<number> {
+export async function countDepositsByUser(
+  userId: string,
+  kind: DepositKind,
+  status?: string
+): Promise<number> {
   const row = await queryOne<{ total: string }>(
     `SELECT COUNT(*)::int AS total FROM deposits
-     WHERE user_id = $1 ${status ? "AND status = $2" : ""}`,
-    status ? [userId, status] : [userId]
+     WHERE user_id = $1 AND kind = $2 ${status ? "AND status = $3" : ""}`,
+    status ? [userId, kind, status] : [userId, kind]
   );
   return Number(row?.total ?? 0);
 }

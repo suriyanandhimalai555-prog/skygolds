@@ -75,7 +75,7 @@ const SLIDES = [
   {
     eyebrow: "Digital gold & silver",
     title: "Own real metal, starting with any amount",
-    body: "Pay by UPI or bank transfer. Your grams are credited at a locked, server-calculated rate once we verify your payment.",
+    body: "Add money to your wallet by UPI or bank transfer. Once we verify it, buy coins and bars or invest at the live, server-calculated rate.",
     cta: { to: "/register", label: "Start investing" },
     tint: "from-amber-500/30 via-amber-300/10",
     symbol: "Au",
@@ -91,7 +91,7 @@ const SLIDES = [
   {
     eyebrow: "Refer & earn",
     title: "Earn when the people you invite invest",
-    body: "Share your referral link. When their deposits are approved, commissions are credited to your wallet automatically.",
+    body: "Share your referral link. When the people you refer buy or invest, commissions are credited to your wallet automatically.",
     cta: { to: "/register", label: "Get my referral link" },
     tint: "from-emerald-500/30 via-emerald-400/10",
     symbol: "₹",
@@ -212,8 +212,8 @@ function SectionTabs() {
 const METAL_STYLE: Record<Metal, { disc: string; symbol: string; note: string }> = {
   gold:     { disc: "from-amber-300 to-amber-600 text-amber-950", symbol: "Au", note: "24K, priced per gram" },
   silver:   { disc: "from-slate-200 to-slate-400 text-slate-800", symbol: "Ag", note: "999 fine, priced per gram" },
-  platinum: { disc: "from-zinc-300 to-zinc-500 text-zinc-900",    symbol: "Pt", note: "Priced per gram" },
   usdt:     { disc: "from-teal-400 to-teal-600 text-white",       symbol: "₮",  note: "Priced per unit" },
+  diamond:  { disc: "from-sky-300 to-indigo-500 text-white",      symbol: "◆",  note: "VIP, priced per carat" },
 };
 
 function MetalsCarousel() {

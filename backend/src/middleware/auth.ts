@@ -9,7 +9,7 @@ import { verifyAuthToken } from "../lib/jwt";
 export interface AuthSession {
   userId?: string;
   role?: Role;
-  email?: string;
+  email?: string | null;
 }
 
 declare global {

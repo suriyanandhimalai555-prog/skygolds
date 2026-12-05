@@ -46,7 +46,7 @@ export async function listKycDocuments(params: {
       `SELECT
          k.id, k.user_id, k.doc_type, k.status, k.review_reason,
          k.reviewed_by, k.reviewed_at, k.created_at,
-         u.full_name, u.email,
+         u.full_name, COALESCE(u.email::text, u.username::text, u.phone) AS email,
          f.original_name, f.stored_name, f.mime
        FROM kyc_documents k
        JOIN users u ON u.id = k.user_id AND u.deleted_at IS NULL
@@ -79,7 +79,7 @@ export async function listUserKycDocuments(params: {
       `SELECT
          k.id, k.user_id, k.doc_type, k.status, k.review_reason,
          k.reviewed_by, k.reviewed_at, k.created_at,
-         u.full_name, u.email,
+         u.full_name, COALESCE(u.email::text, u.username::text, u.phone) AS email,
          f.original_name, f.stored_name, f.mime
        FROM kyc_documents k
        JOIN users u ON u.id = k.user_id AND u.deleted_at IS NULL
@@ -138,7 +138,7 @@ export async function findKycDocById(id: string): Promise<KycDocRow | null> {
     `SELECT
        k.id, k.user_id, k.doc_type, k.status, k.review_reason,
        k.reviewed_by, k.reviewed_at, k.created_at,
-       u.full_name, u.email,
+       u.full_name, COALESCE(u.email::text, u.username::text, u.phone) AS email,
        f.original_name, f.stored_name, f.mime
      FROM kyc_documents k
      JOIN users u ON u.id = k.user_id AND u.deleted_at IS NULL

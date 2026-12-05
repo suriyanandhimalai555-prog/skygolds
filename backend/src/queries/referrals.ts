@@ -244,14 +244,21 @@ export async function getReferralRuleLevels(ruleId: string): Promise<ReferralRul
 
 // ── Ancestor qualification checks ─────────────────────────────────────────────
 
+/**
+ * How many purchases the user has completed, not counting `excludeDepositId`
+ * (the purchase currently being processed, which is already inserted).
+ * Wallet top-ups are not purchases and never count.
+ */
 export async function getAncestorApprovedDepositCount(
   client: TxClient,
-  userId: string
+  userId: string,
+  excludeDepositId?: string
 ): Promise<number> {
   const row = await client.queryOne<{ cnt: string }>(
     `SELECT COUNT(*)::text AS cnt FROM deposits
-     WHERE user_id = $1 AND status = 'approved'`,
-    [userId]
+     WHERE user_id = $1 AND status = 'approved' AND kind = 'purchase'
+       AND ($2::uuid IS NULL OR id <> $2::uuid)`,
+    [userId, excludeDepositId ?? null]
   );
   return Number(row?.cnt ?? 0);
 }
@@ -262,7 +269,7 @@ export async function getAncestorApprovedDepositTotal(
 ): Promise<string> {
   const row = await client.queryOne<{ total: string }>(
     `SELECT COALESCE(SUM(amount_inr), 0)::text AS total FROM deposits
-     WHERE user_id = $1 AND status = 'approved'`,
+     WHERE user_id = $1 AND status = 'approved' AND kind = 'purchase'`,
     [userId]
   );
   return row?.total ?? "0";

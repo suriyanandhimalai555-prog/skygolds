@@ -7,7 +7,8 @@ import { Role } from "../types";
 export interface AuthTokenPayload {
   userId: string;
   role: Role;
-  email: string;
+  /** Null when the member registered without an email address. */
+  email: string | null;
 }
 
 // 1 day bounds the exposure window of a stolen token. Auth is stateless, so
@@ -24,6 +25,6 @@ export function verifyAuthToken(token: string): AuthTokenPayload {
   return {
     userId: decoded.userId as string,
     role: decoded.role as Role,
-    email: decoded.email as string,
+    email: (decoded.email as string | null | undefined) ?? null,
   };
 }

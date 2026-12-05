@@ -43,12 +43,13 @@ const INVALID_LOGIN_MESSAGE = "Invalid username / mobile number or password";
 // ── Register ───────────────────────────────────────────────────────────────────
 
 export interface RegisterInput {
-  email: string;
+  /** Optional contact address — never a login identifier. */
+  email?: string;
   username: string;
   password: string;
   full_name: string;
   phone: string;
-  referral_code?: string; // sponsor's code — optional
+  referral_code?: string; // sponsor's code — required unless the setting is off
 }
 
 export async function registerUser(input: RegisterInput): Promise<UserRow> {
@@ -71,7 +72,12 @@ export async function registerUser(input: RegisterInput): Promise<UserRow> {
     throw new AppError(400, "INVALID_PHONE", "Enter a valid mobile number");
   }
 
-  // Validate sponsor if a code was provided
+  // A sponsor's referral code is required to join (admin can switch this off).
+  const referralRequired = await getSettingBool("general.referral_code_required", true);
+  if (referralRequired && !input.referral_code) {
+    throw new AppError(400, "REFERRAL_CODE_REQUIRED", "A referral code is required to join");
+  }
+
   let parentId: string | null = null;
   if (input.referral_code) {
     const sponsor = await findUserByReferralCode(input.referral_code);
@@ -85,8 +91,8 @@ export async function registerUser(input: RegisterInput): Promise<UserRow> {
   }
 
   // Check email uniqueness (the DB constraint will also catch this, but give a nicer error)
-  const existing = await findUserByEmail(input.email);
-  if (existing) {
+  const email = input.email?.trim() || null;
+  if (email && (await findUserByEmail(email))) {
     throw new AppError(409, "EMAIL_EXISTS", "An account with this email already exists");
   }
   if (await findUserByUsername(username)) {
@@ -118,7 +124,7 @@ export async function registerUser(input: RegisterInput): Promise<UserRow> {
       }
 
       const user = await createUser(client, {
-        email: input.email,
+        email,
         username,
         password_hash,
         role: "user",
@@ -186,10 +192,12 @@ export interface LoginResult {
 export async function loginUser(input: LoginInput): Promise<LoginResult> {
   const user = await findUserByLoginIdentifier(input.identifier);
 
-  // Lockout key: the account's email when the identifier matched an account (so
+  // Lockout key: one stable key per account when the identifier matched (so
   // attempts by username and by mobile number count together), otherwise the
   // identifier as typed.
-  const lockKey = user?.email ?? input.identifier.trim().toLowerCase();
+  const lockKey = user
+    ? user.email ?? `user:${user.id}`
+    : input.identifier.trim().toLowerCase();
 
   // Check lockout before attempting password verification
   const failedCount = await countRecentFailedLogins(lockKey, LOCKOUT_WINDOW_MINUTES);
@@ -218,7 +226,7 @@ export async function loginUser(input: LoginInput): Promise<LoginResult> {
     throw new AppError(401, "INVALID_CREDENTIALS", INVALID_LOGIN_MESSAGE);
   }
 
-  await recordLoginEvent({ userId: user.id, email: user.email, success: true, ip: input.ip, userAgent: input.userAgent });
+  await recordLoginEvent({ userId: user.id, email: lockKey, success: true, ip: input.ip, userAgent: input.userAgent });
   await touchLastLogin(user.id);
 
   return { user };

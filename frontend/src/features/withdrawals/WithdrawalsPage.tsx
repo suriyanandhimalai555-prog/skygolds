@@ -7,7 +7,7 @@
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, RefreshCw, Wallet, Coins, ShieldAlert, XCircle } from "lucide-react";
+import { ChevronLeft, ChevronRight, Lock, RefreshCw, Wallet, Coins, ShieldAlert, XCircle } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
@@ -21,6 +21,7 @@ import {
 } from "@/api/withdrawals";
 import { formatINRDisplay, formatGramsShort, parseDecimal, Decimal } from "@/lib/money";
 import { metalLabel, metalColor, quantityUnit, ALL_METALS } from "@/lib/metals";
+import { formatDate } from "@/lib/time";
 import type { WithdrawalStatus, WithdrawalRow, WithdrawalConfig, Metal } from "@/types";
 
 const PAGE_SIZE = 20;
@@ -293,6 +294,17 @@ function SellMetalCard({ config, onDone }: { config?: WithdrawalConfig; onDone: 
             <p className="font-semibold text-content">{maxSellable ? formatINRDisplay(priceInfo!.max_sellable_inr) : "—"}</p>
           </div>
         </div>
+
+        {priceInfo && parseDecimal(priceInfo.locked_units).gt(0) && (
+          <div className="flex items-start gap-2 text-sm rounded-lg p-3 border border-gold-500/25 bg-gold-500/10 text-gold-300">
+            <Lock className="h-4 w-4 flex-shrink-0 mt-0.5" />
+            <span>
+              {formatGramsShort(priceInfo.locked_units)} {quantityUnit(metal)} of your {metalLabel(metal)} is in its
+              lock-in period and cannot be sold yet
+              {priceInfo.next_unlock_at ? ` (next unlock ${formatDate(priceInfo.next_unlock_at)})` : ""}.
+            </span>
+          </div>
+        )}
 
         {stale && (
           <div className="flex items-start gap-2 text-sm rounded-lg p-3 border border-yellow-500/25 text-yellow-300" style={{ background: "rgba(234,179,8,0.08)" }}>

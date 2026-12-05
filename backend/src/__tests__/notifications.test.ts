@@ -6,6 +6,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { pool } from "../db/pool";
 import { approveDeposit, rejectDeposit } from "../services/deposits/approvalService";
+import { createPurchase } from "../services/purchases/purchaseService";
 import { requestWithdrawal, rejectWithdrawal } from "../services/withdrawals/withdrawalService";
 import {
   listNotifications,
@@ -27,13 +28,12 @@ function freshPrices(): PriceBroadcast {
   return {
     gold: snap("gold", "6000.0000", "5880.0000", "5882.3529"),
     silver: snap("silver", "75.0000", "73.5000", "73.5294"),
-    platinum: null, usdt: null, broadcast_at: ts,
+    usdt: null, diamond: null, broadcast_at: ts,
   };
 }
 
 let seq = 0;
 const userIds: string[] = [];
-const depositIds: string[] = [];
 
 async function newUser(parentId: string | null = null, kyc = false): Promise<string> {
   const n = ++seq;
@@ -50,12 +50,19 @@ async function newUser(parentId: string | null = null, kyc = false): Promise<str
 
 async function pendingDeposit(userId: string): Promise<string> {
   const r = await pool.query<{ id: string }>(
-    `INSERT INTO deposits (user_id, metal, amount_inr, status, utr)
-     VALUES ($1, 'gold', 10000.00, 'pending', $2) RETURNING id`,
+    `INSERT INTO deposits (user_id, kind, amount_inr, status, utr)
+     VALUES ($1, 'topup', 10000.00, 'pending', $2) RETURNING id`,
     [userId, `UTR_NOTIF_${++seq}_${Date.now()}`]
   );
-  depositIds.push(r.rows[0].id);
   return r.rows[0].id;
+}
+
+/** Put spendable INR in a member's wallet (balance row + matching ledger credit). */
+async function fundWallet(userId: string, amountInr: string): Promise<void> {
+  await pool.query(`INSERT INTO wallet_balances (user_id, balance_inr) VALUES ($1, $2::numeric)`, [userId, amountInr]);
+  await pool.query(
+    `INSERT INTO wallet_ledger (user_id, entry_type, direction, amount_inr, balance_after)
+     VALUES ($1, 'adjustment', 'credit', $2::numeric, $2::numeric)`, [userId, amountInr]);
 }
 
 async function all(userId: string): Promise<NotificationRow[]> {
@@ -66,10 +73,12 @@ afterEach(async () => {
   await pool.query("ALTER TABLE wallet_ledger DISABLE TRIGGER USER");
   await pool.query("ALTER TABLE metal_ledger  DISABLE TRIGGER USER");
   try {
-    await pool.query(`DELETE FROM commissions            WHERE deposit_id = ANY($1::uuid[])`, [depositIds]);
-    await pool.query(`DELETE FROM deposit_status_history WHERE deposit_id = ANY($1::uuid[])`, [depositIds]);
-    await pool.query(`DELETE FROM audit_logs             WHERE entity_id  = ANY($1::uuid[])`, [depositIds]);
-    await pool.query(`DELETE FROM deposits               WHERE id         = ANY($1::uuid[])`, [depositIds]);
+    // Deposits are removed by owner so purchase rows created by a test go too.
+    const deps = `(SELECT id FROM deposits WHERE user_id = ANY($1::uuid[]))`;
+    await pool.query(`DELETE FROM commissions            WHERE deposit_id IN ${deps}`, [userIds]);
+    await pool.query(`DELETE FROM deposit_status_history WHERE deposit_id IN ${deps}`, [userIds]);
+    await pool.query(`DELETE FROM audit_logs             WHERE entity_id  IN ${deps}`, [userIds]);
+    await pool.query(`DELETE FROM deposits               WHERE user_id = ANY($1::uuid[])`, [userIds]);
     await pool.query(`DELETE FROM withdrawal_status_history WHERE withdrawal_id IN (SELECT id FROM withdrawals WHERE user_id = ANY($1::uuid[]))`, [userIds]);
     await pool.query(`DELETE FROM audit_logs   WHERE entity_type = 'withdrawal' AND entity_id IN (SELECT id FROM withdrawals WHERE user_id = ANY($1::uuid[]))`, [userIds]);
     await pool.query(`DELETE FROM withdrawals     WHERE user_id = ANY($1::uuid[])`, [userIds]);
@@ -84,7 +93,6 @@ afterEach(async () => {
     await pool.query("ALTER TABLE metal_ledger  ENABLE TRIGGER USER");
   }
   userIds.length = 0;
-  depositIds.length = 0;
 });
 
 beforeEach(() => {
@@ -92,7 +100,7 @@ beforeEach(() => {
 });
 
 describe("deposit notifications", () => {
-  it("approval notifies the depositor and every paid upline, exactly once", async () => {
+  it("approval notifies the depositor exactly once, says the wallet was credited, and pays no upline", async () => {
     const sponsor = await newUser();
     const depositor = await newUser(sponsor);
     const depId = await pendingDeposit(depositor);
@@ -103,17 +111,14 @@ describe("deposit notifications", () => {
     const mine = await all(depositor);
     expect(mine).toHaveLength(1);
     expect(mine[0]).toMatchObject({ type: "deposit_approved", ref_type: "deposit", ref_id: depId, read_at: null });
-    // floor6(10000 / 6000) = 1.666666; Indian grouping on the INR amount
-    expect(mine[0].body).toContain("₹10,000");
-    expect(mine[0].body).toContain("1.666666 g Gold");
+    // Indian grouping on the INR amount; a top-up credits the wallet, not metal
+    expect(mine[0].body).toBe(
+      "Your ₹10,000 deposit was approved and added to your wallet. You can now use it to buy or invest."
+    );
+    expect(mine[0].body).not.toContain("Gold");
 
-    const paid = await pool.query(`SELECT 1 FROM commissions WHERE deposit_id = $1 AND earner_id = $2`, [depId, sponsor]);
-    const sponsorNotifs = (await all(sponsor)).filter((n) => n.type === "commission_earned");
-    expect(sponsorNotifs).toHaveLength(paid.rowCount ?? 0);
-    expect(paid.rowCount).toBeGreaterThan(0);
-    // Upline never sees the depositor's identity
-    expect(sponsorNotifs[0].body).not.toContain("Notif User");
-    expect(sponsorNotifs[0].body).toContain("level 1");
+    // A wallet top-up earns the upline nothing, so it notifies them of nothing.
+    expect(await all(sponsor)).toHaveLength(0);
   });
 
   it("rejection notifies the depositor with the reason", async () => {
@@ -124,15 +129,61 @@ describe("deposit notifications", () => {
     expect(n.type).toBe("deposit_rejected");
     expect(n.body).toBe("Your ₹10,000 deposit was rejected. Reason: UTR not found in bank statement.");
   });
+});
 
-  it("a failed approval (stale price) rolls back and writes no notification", async () => {
-    const u = await newUser();
-    const depId = await pendingDeposit(u);
+describe("purchase notifications", () => {
+  it("a purchase notifies the buyer and every paid upline, exactly once", async () => {
+    const sponsor = await newUser();
+    const buyer = await newUser(sponsor);
+    await fundWallet(buyer, "10000.00");
+
+    const purchase = await createPurchase({
+      userId: buyer, product: "investment", metal: "gold", amountInr: "10000.00",
+    });
+
+    const mine = await all(buyer);
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toMatchObject({
+      type: "purchase_completed", ref_type: "deposit", ref_id: purchase.id, read_at: null,
+    });
+    // floor6(10000 / 6000) = 1.666666; Indian grouping on the INR amount
+    expect(mine[0].body).toContain("₹10,000");
+    expect(mine[0].body).toContain("1.666666 g Gold");
+
+    const paid = await pool.query(`SELECT 1 FROM commissions WHERE deposit_id = $1 AND earner_id = $2`, [purchase.id, sponsor]);
+    const sponsorNotifs = (await all(sponsor)).filter((n) => n.type === "commission_earned");
+    expect(sponsorNotifs).toHaveLength(paid.rowCount ?? 0);
+    expect(paid.rowCount).toBe(1);
+    expect(sponsorNotifs[0]).toMatchObject({ ref_type: "deposit", ref_id: purchase.id });
+    // Upline never sees the buyer's identity
+    expect(sponsorNotifs[0].body).not.toContain("Notif User");
+    expect(sponsorNotifs[0].body).toContain("level 1");
+    // 5% of ₹10,000
+    expect(sponsorNotifs[0].body).toContain("₹500 has been credited to your wallet");
+  });
+
+  it("a failed purchase (stale price) rolls back and writes no notification", async () => {
+    const sponsor = await newUser();
+    const u = await newUser(sponsor);
+    await fundWallet(u, "10000.00");
     const stale = freshPrices();
     stale.gold!.is_stale = true;
     vi.mocked(getLatestPrices).mockReturnValue(stale);
-    await expect(approveDeposit(depId, u)).rejects.toBeTruthy();
+    await expect(
+      createPurchase({ userId: u, product: "investment", metal: "gold", amountInr: "10000.00" })
+    ).rejects.toMatchObject({ code: "PRICE_STALE" });
     expect(await all(u)).toHaveLength(0);
+    expect(await all(sponsor)).toHaveLength(0);
+  });
+
+  it("a failed purchase (empty wallet) rolls back and writes no notification", async () => {
+    const sponsor = await newUser();
+    const u = await newUser(sponsor);
+    await expect(
+      createPurchase({ userId: u, product: "investment", metal: "gold", amountInr: "10000.00" })
+    ).rejects.toMatchObject({ code: "INSUFFICIENT_WALLET_BALANCE" });
+    expect(await all(u)).toHaveLength(0);
+    expect(await all(sponsor)).toHaveLength(0);
   });
 });
 

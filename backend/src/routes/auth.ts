@@ -12,7 +12,11 @@ const router = Router();
 
 // ── POST /auth/register ───────────────────────────────────────────────────────
 const registerSchema = z.object({
-  email: z.string().email("Invalid email address"),
+  // Optional contact address. An empty string from the form means "not given".
+  email: z
+    .union([z.string().trim().email("Invalid email address"), z.literal("")])
+    .optional()
+    .transform((v) => (v ? v : undefined)),
   username: z
     .string()
     .trim()
@@ -22,7 +26,7 @@ const registerSchema = z.object({
   phone: z
     .string()
     .refine((v) => normalizePhone(v) !== null, "Enter a valid mobile number"),
-  referral_code: z.string().optional(),
+  referral_code: z.string().trim().max(32).optional(),
 });
 
 router.post("/register", registerRateLimit, async (req: Request, res: Response) => {

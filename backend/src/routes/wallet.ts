@@ -12,8 +12,8 @@ import type { Metal } from "../types";
 const router = Router();
 router.use(requireAuth);
 
-const WALLET_ENTRY_TYPES = ["commission", "sell_back", "withdrawal", "reversal", "adjustment"] as const;
-const METALS = ["gold", "silver", "platinum", "usdt"] as const;
+const WALLET_ENTRY_TYPES = ["deposit", "purchase", "commission", "sell_back", "withdrawal", "reversal", "adjustment"] as const;
+const METALS = ["gold", "silver", "usdt", "diamond"] as const;
 
 function parsePaging(q: Record<string, unknown>): { limit: number; offset: number } {
   const limitRaw = parseInt(String(q.limit ?? "20"), 10);

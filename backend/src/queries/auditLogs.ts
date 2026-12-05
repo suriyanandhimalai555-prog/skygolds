@@ -52,7 +52,7 @@ export async function listAuditLogs(
     query<AuditLogRow>(
       `SELECT a.id, a.action, a.entity_type, a.entity_id,
               a.old_value, a.new_value, host(a.ip) AS ip, a.created_at,
-              a.actor_id, u.full_name AS actor_name, u.email AS actor_email
+              a.actor_id, u.full_name AS actor_name, COALESCE(u.email::text, u.username::text, u.phone) AS actor_email
        FROM audit_logs a
        LEFT JOIN users u ON u.id = a.actor_id
        ${where}

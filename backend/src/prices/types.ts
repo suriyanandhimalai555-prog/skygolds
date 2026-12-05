@@ -1,7 +1,8 @@
 import type { Metal } from "../types";
 
 export interface PriceTick {
-  metal: Metal;
+  /** Platinum is no longer offered; providers keep the method but it is unused. */
+  metal: Metal | "platinum";
   spotUsdPerOz: string;
   usdInr: string;
   source: string;

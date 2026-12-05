@@ -15,6 +15,8 @@ import { KycQueuePage } from "./features/admin/KycQueuePage";
 import { ReferralRulesPage } from "./features/admin/ReferralRulesPage";
 import { NotificationsPage } from "./features/notifications/NotificationsPage";
 import { BuyPage } from "./features/buy/BuyPage";
+import { InvestPage } from "./features/invest/InvestPage";
+import { AddMoneyPage } from "./features/wallet/AddMoneyPage";
 import { ProfilePage } from "./features/profile/ProfilePage";
 import { ReferralsPage } from "./features/referrals/ReferralsPage";
 import { DepositsPage } from "./features/deposits/DepositsPage";
@@ -52,6 +54,8 @@ export const router = createBrowserRouter([
         children: [
           { path: "dashboard", element: <DashboardPage /> },
           { path: "buy", element: <BuyPage /> },
+          { path: "invest", element: <InvestPage /> },
+          { path: "wallet/add", element: <AddMoneyPage /> },
           { path: "deposits", element: <DepositsPage /> },
           { path: "deposits/:id", element: <UserDepositDetailPage /> },
           { path: "referrals", element: <ReferralsPage /> },

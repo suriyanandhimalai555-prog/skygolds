@@ -120,7 +120,7 @@ export function DepositDetailPage() {
             label="Amount"
             value={<span className="text-base font-semibold text-content">{formatINRDisplay(dep.amount_inr)}</span>}
           />
-          <LabeledValue label="Metal" value={<span className="capitalize">{dep.metal}</span>} />
+          <LabeledValue label="Type" value={<span>{dep.metal ? <span className="capitalize">{dep.metal}</span> : "Wallet top-up"}</span>} />
           <LabeledValue label="UTR / Reference" value={<span className="font-mono text-sm">{dep.utr}</span>} />
           <LabeledValue
             label="Submitted"

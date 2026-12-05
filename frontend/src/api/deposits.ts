@@ -12,8 +12,8 @@ export async function getDepositConfig(): Promise<DepositConfig> {
   return api.get<DepositConfig>("/deposits/config");
 }
 
+/** A wallet top-up request. */
 export interface CreateDepositPayload {
-  metal: "gold" | "silver" | "platinum" | "usdt";
   amount_inr: string; // numeric string, 2dp
   utr: string;
 }

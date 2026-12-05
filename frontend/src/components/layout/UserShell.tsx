@@ -25,8 +25,10 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  PlusCircle,
   RefreshCw,
   ShoppingCart,
+  TrendingUp,
   User,
   UserCircle2,
   Users2,
@@ -48,6 +50,8 @@ import type { Metal } from "@/types";
 const navItems = [
   { to: "/dashboard",     icon: LayoutDashboard, label: "Dashboard" },
   { to: "/buy",           icon: ShoppingCart,    label: "Buy" },
+  { to: "/invest",        icon: TrendingUp,      label: "Investment" },
+  { to: "/wallet/add",    icon: PlusCircle,      label: "Add Money" },
   { to: "/deposits",      icon: FileText,        label: "My Deposits" },
   { to: "/wallet",        icon: Wallet,          label: "Wallet" },
   { to: "/withdrawals",   icon: ArrowUpDown,     label: "Withdrawals" },
@@ -105,6 +109,8 @@ export function UserShell() {
         <NavLink
           key={to}
           to={to}
+          // "/wallet" must not also light up on "/wallet/add"
+          end={to === "/wallet"}
           onClick={onNavigate}
           className={({ isActive }) =>
             cn(
@@ -191,7 +197,7 @@ export function UserShell() {
             </Link>
 
             <Link
-              to="/buy"
+              to="/wallet/add"
               className="inline-flex items-center gap-1.5 rounded-lg bg-deposit-gradient px-3 sm:px-4 h-10 text-xs sm:text-sm font-bold uppercase tracking-wide text-white shadow-sm hover:brightness-105"
             >
               <ArrowUpFromLine className="h-4 w-4" />

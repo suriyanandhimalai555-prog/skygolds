@@ -25,8 +25,8 @@ const statusBadge: Record<string, string> = {
 const DISC: Record<Metal, { ring: string; bg: string; text: string; symbol: string }> = {
   gold:     { ring: "ring-amber-300",  bg: "bg-gradient-to-br from-amber-300 to-amber-500", text: "text-amber-950", symbol: "Au" },
   silver:   { ring: "ring-slate-300",  bg: "bg-gradient-to-br from-slate-200 to-slate-400", text: "text-slate-800", symbol: "Ag" },
-  platinum: { ring: "ring-zinc-300",   bg: "bg-gradient-to-br from-zinc-300 to-zinc-500",   text: "text-zinc-900",  symbol: "Pt" },
   usdt:     { ring: "ring-teal-300",   bg: "bg-gradient-to-br from-teal-400 to-teal-600",   text: "text-white",     symbol: "₮" },
+  diamond:  { ring: "ring-sky-300",    bg: "bg-gradient-to-br from-sky-300 to-indigo-500",  text: "text-white",     symbol: "◆" },
 };
 
 function MetalDisc({ metal, size = "md" }: { metal: Metal; size?: "md" | "lg" }) {
@@ -141,7 +141,7 @@ export function DashboardPage() {
         <h2 className="text-2xl font-semibold text-content mb-4">My Holdings</h2>
         {held.length === 0 ? (
           <p className="py-6 text-sm text-muted">
-            You don&apos;t hold any metal yet. Pick one below to make your first purchase.
+            You don&apos;t hold anything yet. Add money to your wallet, then pick an asset below.
           </p>
         ) : (
           <div className="divide-y divide-hairline">
@@ -172,7 +172,7 @@ export function DashboardPage() {
                   </div>
 
                   <div className="mt-3 grid grid-cols-3 gap-2">
-                    <Link to={`/buy?metal=${m}`}>
+                    <Link to={`/invest?metal=${m}`}>
                       <Button variant="deposit" className="w-full h-11 text-base">Buy</Button>
                     </Link>
                     <Link to={`/withdrawals?metal=${m}`}>
@@ -208,11 +208,11 @@ export function DashboardPage() {
                     <div className="min-w-0">
                       <p className="text-lg text-content">{metalLabel(m)}</p>
                       <p className="text-sm text-muted tabular">
-                        {p ? `${formatINRDisplay(p.buy_price)} per ${m === "usdt" ? "unit" : "gram"}` : "Price loading…"}
+                        {p ? `${formatINRDisplay(p.buy_price)} per ${m === "usdt" ? "unit" : m === "diamond" ? "carat" : "gram"}` : "Price loading…"}
                       </p>
                     </div>
                   </div>
-                  <Link to={`/buy?metal=${m}`} className="mt-3 block">
+                  <Link to={`/invest?metal=${m}`} className="mt-3 block">
                     <Button className="w-full h-11 text-base font-bold uppercase tracking-wider bg-brand-500 bg-none hover:bg-brand-600 shadow-sm">
                       <ShoppingCart className="h-4 w-4" />
                       Buy {metalLabel(m)}
@@ -248,9 +248,11 @@ export function DashboardPage() {
                   className="flex items-center justify-between gap-3 py-3 hover:bg-black/[0.02] -mx-2 px-2 rounded-lg"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <MetalDiscSmall metal={d.metal as Metal} />
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-brand-500/15 text-brand-300 flex-shrink-0">
+                      <Wallet className="h-4 w-4" />
+                    </span>
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-content">{metalLabel(d.metal as Metal)}</p>
+                      <p className="text-sm font-medium text-content">Wallet top-up</p>
                       <p className="text-xs text-muted truncate">{formatDateTime(d.submitted_at)}</p>
                     </div>
                   </div>

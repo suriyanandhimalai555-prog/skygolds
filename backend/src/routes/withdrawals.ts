@@ -73,7 +73,7 @@ router.post("/", async (req, res, next) => {
 // ── POST /withdrawals/sell-back — sell metal holdings at the live price ───────
 const sellBackSchema = z
   .object({
-    metal: z.enum(["gold", "silver", "platinum", "usdt"]),
+    metal: z.enum(["gold", "silver", "usdt", "diamond"]),
     amount_inr: z
       .string()
       .regex(/^\d+(\.\d{1,2})?$/, "amount_inr must be a numeric string with up to 2 decimals"),

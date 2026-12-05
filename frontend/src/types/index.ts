@@ -4,7 +4,13 @@
  */
 
 export type Role = "user" | "verifier" | "super_admin";
-export type Metal = "gold" | "silver" | "platinum" | "usdt";
+/**
+ * Assets a member can hold. `diamond` is priced by the admin (INR per carat).
+ * Platinum was retired; it is no longer offered.
+ */
+export type Metal = "gold" | "silver" | "usdt" | "diamond";
+export type DepositKind = "topup" | "purchase";
+export type PurchaseProduct = "gold_coin" | "silver_coin" | "gold_bar" | "silver_bar" | "investment";
 export type DepositStatus = "pending" | "approved" | "rejected" | "cancelled" | "reversed";
 export type WithdrawalStatus = "pending" | "approved" | "rejected" | "paid" | "cancelled";
 export type CommissionStatus = "earned" | "paid" | "reversed";
@@ -12,7 +18,8 @@ export type Direction = "credit" | "debit";
 
 export interface User {
   id: string;
-  email: string;
+  /** Optional contact address — not used to log in. */
+  email: string | null;
   /** Login name. Null only for legacy rows created outside registration. */
   username: string | null;
   role: Role;
@@ -31,7 +38,7 @@ export interface User {
 export interface SessionUser {
   userId: string;
   role: Role;
-  email: string;
+  email: string | null;
 }
 
 export interface PriceSnapshot {
@@ -47,8 +54,9 @@ export interface PriceSnapshot {
 export interface PriceBroadcast {
   gold: PriceSnapshot | null;
   silver: PriceSnapshot | null;
-  platinum: PriceSnapshot | null;
   usdt: PriceSnapshot | null;
+  /** Admin-set price per carat; null until a buy price is configured. */
+  diamond: PriceSnapshot | null;
   broadcast_at: string;
 }
 
@@ -93,15 +101,26 @@ export interface WalletSummary {
   holdings: Pick<HoldingRow, "metal" | "grams" | "invested_inr">[];
 }
 
+/**
+ * One row of deposits. `topup` = money added to the wallet (admin-approved);
+ * `purchase` = an instant buy paid from the wallet.
+ */
 export interface DepositRow {
   id: string;
   user_id: string;
-  metal: Metal;
+  kind: DepositKind;
+  /** Null for a wallet top-up. */
+  metal: Metal | null;
+  product: PurchaseProduct | null;
+  quantity: number | null;
+  unit_weight: string | null;
+  /** Purchases: cannot be sold back before this time. */
+  locked_until: string | null;
   amount_inr: string;
   status: DepositStatus;
   locked_rate: string | null;
   grams_credited: string | null;
-  utr: string;
+  utr: string | null;
   rejection_reason: string | null;
   submitted_at: string;
   credited_at: string | null;
@@ -137,6 +156,9 @@ export interface WithdrawalRow {
 export interface SellPriceInfo {
   sell_price: string;
   is_stale: boolean;
+  /** Units still in their lock-in period — not sellable yet. */
+  locked_units: string;
+  next_unlock_at: string | null;
   max_sellable_inr: string;
 }
 
@@ -149,14 +171,15 @@ export interface WithdrawalConfig {
   sell_prices: {
     gold: SellPriceInfo | null;
     silver: SellPriceInfo | null;
-    platinum: SellPriceInfo | null;
     usdt: SellPriceInfo | null;
+    diamond: SellPriceInfo | null;
   };
 }
 
 export interface AdminWithdrawalRow extends WithdrawalRow {
   user_full_name: string;
-  user_email: string;
+  /** Email if the member gave one, otherwise their username or mobile. */
+  user_email: string | null;
 }
 
 // ── Deposit config (from GET /deposits/config) ─────────────────────────────────
@@ -178,26 +201,34 @@ export type PaymentDetails = {
   [key: string]: unknown;
 };
 
+/** GET /deposits/config — what the Add Money form needs. */
 export interface DepositConfig {
-  limits: {
-    gold: { min_inr: string; max_inr: string };
-    silver: { min_inr: string; max_inr: string };
-    platinum: { min_inr: string; max_inr: string };
-    usdt: { min_inr: string; max_inr: string };
-  };
+  limits: { min_inr: string; max_inr: string };
   payment_methods: string[];
   payment_details: PaymentDetails;
-  prices: {
-    gold: { buy_price: string; is_stale: boolean } | null;
-    silver: { buy_price: string; is_stale: boolean } | null;
-    platinum: { buy_price: string; is_stale: boolean } | null;
-    usdt: { buy_price: string; is_stale: boolean } | null;
-  };
+}
+
+// ── Purchases (from GET /purchases/config) ───────────────────────────────────
+export type PieceProduct = Exclude<PurchaseProduct, "investment">;
+
+export interface PurchaseConfig {
+  wallet_balance_inr: string;
+  lock_in_days: number;
+  max_quantity: number;
+  /** Buy page: fixed-weight coins and bars; weights are in grams. */
+  products: { product: PieceProduct; metal: Metal; weights: string[] }[];
+  /** Invest page: assets bought by rupee amount. */
+  investments: { metal: Metal; min_inr: string; max_inr: string; vip: boolean }[];
+  prices: Record<Metal, { buy_price: string; is_stale: boolean } | null>;
+  holdings: { metal: Metal; units: string; locked_units: string; next_unlock_at: string | null }[];
 }
 
 export interface AdminDepositRow extends DepositRow {
   user_full_name: string;
-  user_email: string;
+  /** Email if the member gave one, otherwise their username or mobile. */
+  user_email: string | null;
+  user_username: string | null;
+  user_phone: string | null;
   proof_stored_name: string | null;
   proof_mime_type: string | null;
   proof_url?: string | null;

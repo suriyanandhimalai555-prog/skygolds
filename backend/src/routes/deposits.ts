@@ -63,7 +63,6 @@ router.get("/", requireAuth, async (req, res, next) => {
 // ── POST /deposits ────────────────────────────────────────────────────────────
 const createDepositSchema = z
   .object({
-    metal: z.enum(["gold", "silver", "platinum", "usdt"]),
     amount_inr: z
       .string()
       .regex(/^\d+(\.\d{1,2})?$/, "amount_inr must be a numeric string with up to 2 decimal places"),
@@ -84,7 +83,6 @@ router.post("/", requireAuth, depositRateLimit, async (req, res, next) => {
 
     const deposit = await createUserDeposit({
       userId: req.session.userId!,
-      metal: parsed.data.metal,
       amountInr: parsed.data.amount_inr,
       utr: parsed.data.utr,
     });

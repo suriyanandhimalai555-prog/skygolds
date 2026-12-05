@@ -55,7 +55,7 @@ router.get("/dashboard", async (req: Request, res: Response) => {
   const recentDeposits = await query(
     `SELECT id, metal, amount_inr, status, grams_credited, submitted_at
      FROM deposits
-     WHERE user_id = $1
+     WHERE user_id = $1 AND kind = 'topup'
      ORDER BY submitted_at DESC
      LIMIT 5`,
     [userId]

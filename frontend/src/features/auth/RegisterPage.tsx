@@ -25,7 +25,7 @@ const schema = z
       .string()
       .trim()
       .regex(USERNAME_RE, "Start with a letter; 3–30 letters, numbers, dots or underscores"),
-    email: z.string().email("Enter a valid email address"),
+    email: z.string().trim().email("Enter a valid email address").optional().or(z.literal("")),
     phone: z
       .string()
       .min(1, "Mobile number is required")
@@ -37,7 +37,7 @@ const schema = z
       .regex(/[a-z]/, "Must include a lowercase letter")
       .regex(/\d/, "Must include a number"),
     confirm_password: z.string(),
-    referral_code: z.string().optional().or(z.literal("")),
+    referral_code: z.string().trim().min(1, "A referral code is required to join"),
   })
   .refine((d) => d.password === d.confirm_password, {
     message: "Passwords do not match",
@@ -113,12 +113,12 @@ export function RegisterPage() {
   const mutation = useMutation({
     mutationFn: (data: FormData) =>
       registerUser({
-        email: data.email,
+        email: data.email || undefined,
         username: data.username,
         password: data.password,
         full_name: data.full_name,
         phone: data.phone,
-        referral_code: data.referral_code || undefined,
+        referral_code: data.referral_code,
       }),
     onSuccess: (data) => {
       setToken(data.token);
@@ -153,7 +153,7 @@ export function RegisterPage() {
     refState === "resolving" ? undefined : // shown via rightIcon spinner
     refState === "resolved" ? undefined :  // shown via green banner below
     refState === "invalid" ? "Referral code not found — you can edit or clear it" :
-    "Optional — enter if you were referred by someone";
+    "Required — enter the code of the member who referred you";
 
   return (
     <PublicLayout>
@@ -217,8 +217,8 @@ export function RegisterPage() {
               type="email"
               placeholder="you@example.com"
               autoComplete="email"
-              required
               leftIcon={<Mail className="h-4 w-4" />}
+              hint="Optional"
               error={errors.email?.message}
               {...register("email")}
             />
@@ -251,7 +251,8 @@ export function RegisterPage() {
               <Input
                 label="Referral code"
                 type="text"
-                placeholder="Enter your sponsor's code (optional)"
+                placeholder="Enter your sponsor's code"
+                required
                 leftIcon={<Gift className="h-4 w-4" />}
                 rightIcon={
                   refState === "resolving" ? (

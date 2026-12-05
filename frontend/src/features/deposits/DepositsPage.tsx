@@ -1,6 +1,7 @@
 /**
  * /deposits — "My Deposits": the member's own deposit history.
- * Creation lives in the /buy wizard; this is the tracking surface.
+ * Deposits are wallet top-ups. Creation lives in /wallet/add; this is the
+ * tracking surface.
  */
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -27,7 +28,15 @@ function statusBadgeClass(status: DepositStatus): string {
   return map[status] ?? "badge-cancelled";
 }
 
-function MetalChip({ metal }: { metal: Metal }) {
+/** Deposits listed here are wallet top-ups; older rows may still name an asset. */
+function MetalChip({ metal }: { metal: Metal | null }) {
+  if (!metal) {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-brand-500/10 text-brand-300 border border-brand-500/25">
+        Wallet top-up
+      </span>
+    );
+  }
   return (
     <span className={metalChipClass(metal)}>
       {metalLabel(metal)}
@@ -79,8 +88,8 @@ export function DepositsPage() {
             <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
             Refresh
           </Button>
-          <Link to="/buy">
-            <Button size="sm"><Plus className="h-4 w-4" />New deposit</Button>
+          <Link to="/wallet/add">
+            <Button size="sm"><Plus className="h-4 w-4" />Add money</Button>
           </Link>
         </div>
       </div>
@@ -127,7 +136,7 @@ export function DepositsPage() {
               <p className="text-sm text-muted">
                 {statusFilter ? `No ${statusFilter} deposits.` : "You haven't made any deposits yet."}
               </p>
-              <Link to="/buy">
+              <Link to="/wallet/add">
                 <Button size="sm"><Plus className="h-4 w-4" />Make your first deposit</Button>
               </Link>
             </CardContent>
@@ -149,7 +158,7 @@ export function DepositsPage() {
                   <div className="text-right flex-shrink-0">
                     <p className="text-sm font-semibold tabular text-content">{formatINRDisplay(dep.amount_inr)}</p>
                     {dep.status === "approved" && dep.grams_credited && (
-                      <p className="text-xs text-green-400 mt-0.5">{parseDecimal(dep.grams_credited).toFixed(4)} {quantityUnit(dep.metal)}</p>
+                      <p className="text-xs text-green-400 mt-0.5">{parseDecimal(dep.grams_credited).toFixed(4)} {quantityUnit(dep.metal ?? "gold")}</p>
                     )}
                   </div>
                 </Link>
@@ -185,7 +194,7 @@ export function DepositsPage() {
                       <p className="text-sm text-muted">
                         {statusFilter ? `No ${statusFilter} deposits.` : "You haven't made any deposits yet."}
                       </p>
-                      <Link to="/buy">
+                      <Link to="/wallet/add">
                         <Button size="sm"><Plus className="h-4 w-4" />Make your first deposit</Button>
                       </Link>
                     </div>
@@ -202,7 +211,7 @@ export function DepositsPage() {
                     <td className="px-4 py-3"><span className={statusBadgeClass(dep.status)}>{dep.status}</span></td>
                     <td className="px-4 py-3 text-right text-xs">
                       {dep.status === "approved" && dep.grams_credited ? (
-                        <span className="text-green-400 font-medium">{parseDecimal(dep.grams_credited).toFixed(4)}{quantityUnit(dep.metal)}</span>
+                        <span className="text-green-400 font-medium">{parseDecimal(dep.grams_credited).toFixed(4)}{quantityUnit(dep.metal ?? "gold")}</span>
                       ) : (
                         <span className="text-muted">—</span>
                       )}

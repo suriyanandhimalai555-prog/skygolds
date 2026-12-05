@@ -2,6 +2,9 @@
  * Integration tests for the reports layer (queries/reports.ts + reportService).
  * Seeds deposits at a far-future date range so range-scoped assertions are
  * isolated from the pre-existing seeded data.
+ *
+ * `deposits` holds two kinds: wallet top-ups (counted in the deposit totals)
+ * and purchases (the only source of "approved grams by metal").
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { pool } from "../db/pool";
@@ -16,10 +19,22 @@ const depositIds: string[] = [];
 
 async function seedDeposit(amount: string, status: string, when: string): Promise<string> {
   const r = await pool.query<{ id: string }>(
-    `INSERT INTO deposits (user_id, metal, amount_inr, status, utr, created_at)
-     VALUES ($1, 'gold', $2::numeric, $3, $4, $5::timestamptz)
+    `INSERT INTO deposits (user_id, kind, amount_inr, status, utr, created_at)
+     VALUES ($1, 'topup', $2::numeric, $3, $4, $5::timestamptz)
      RETURNING id`,
     [userId, amount, status, `UTR_${TAG}_${depositIds.length}`, when]
+  );
+  depositIds.push(r.rows[0].id);
+  return r.rows[0].id;
+}
+
+/** A completed gold purchase row (no ledger writes needed for report queries). */
+async function seedPurchase(amount: string, grams: string, when: string): Promise<string> {
+  const r = await pool.query<{ id: string }>(
+    `INSERT INTO deposits (user_id, kind, product, metal, amount_inr, status, locked_rate, grams_credited, created_at)
+     VALUES ($1, 'purchase', 'investment', 'gold', $2::numeric, 'approved', 6000.0000, $3::numeric, $4::timestamptz)
+     RETURNING id`,
+    [userId, amount, grams, when]
   );
   depositIds.push(r.rows[0].id);
   return r.rows[0].id;
@@ -39,6 +54,10 @@ beforeAll(async () => {
   await seedDeposit("25000.00", "pending", "2099-03-20T10:00:00.000Z");
   // One out-of-range deposit that must NOT be counted.
   await seedDeposit("99999.00", "pending", "2098-01-01T10:00:00.000Z");
+  // One in-range purchase: must NOT be counted as a deposit, but its grams are
+  // the "approved grams" figure. One out-of-range purchase is ignored entirely.
+  await seedPurchase("7777.00", "1.296166", "2099-03-15T10:00:00.000Z");
+  await seedPurchase("8888.00", "1.481333", "2098-01-01T10:00:00.000Z");
 });
 
 afterAll(async () => {
@@ -58,6 +77,13 @@ describe("getDepositTotals", () => {
     const pending = t.by_status.find((b) => b.status === "pending");
     expect(pending?.count).toBe(2);
     expect(pending?.amount_inr).toBe("35000.00");
+  });
+
+  it("counts only wallet top-ups as deposits; approved grams come from purchases", async () => {
+    const t = await getDepositTotals(RANGE);
+    // The in-range ₹7777 purchase is 'approved' — it must not appear as a deposit.
+    expect(t.by_status.find((b) => b.status === "approved")).toBeUndefined();
+    expect(t.approved_grams).toEqual([{ metal: "gold", grams: "1.296166" }]);
   });
 });
 
@@ -88,10 +114,19 @@ describe("exportCsv", () => {
     const { filename, csv } = await exportCsv("deposits", RANGE);
     const lines = csv.trim().split("\n");
     expect(lines[0]).toBe("id,user_email,metal,amount_inr,status,grams_credited,utr,created_at");
-    expect(lines).toHaveLength(3); // header + 2 in-range rows
+    // header + 2 in-range top-ups + 1 in-range purchase (the export lists both kinds)
+    expect(lines).toHaveLength(4);
     expect(csv).toContain("10000.00");
     expect(csv).toContain("25000.00");
+    expect(csv).toContain("7777.00");
     expect(csv).not.toContain("99999.00"); // out-of-range excluded
+    expect(csv).not.toContain("8888.00");  // out-of-range purchase excluded
+    // Top-ups have no metal: the metal column reads "wallet"; the purchase keeps its metal.
+    const topupLine = lines.find((l) => l.includes("10000.00"))!;
+    expect(topupLine.split(",")[2]).toBe("wallet");
+    const purchaseLine = lines.find((l) => l.includes("7777.00"))!;
+    expect(purchaseLine.split(",")[2]).toBe("gold");
+    expect(purchaseLine.split(",")[5]).toBe("1.296166");
     expect(filename).toMatch(/^deposits-\d{4}-\d{2}-\d{2}\.csv$/);
   });
 

@@ -31,6 +31,7 @@ import {
   setWithdrawalRejected,
   setWithdrawalCancelled,
 } from "../../queries/withdrawals";
+import { getLockedUnits, getLockedUnitsByMetal } from "../../queries/deposits";
 import { getLatestPrices } from "../prices/priceService";
 import {
   notifyWithdrawalApproved,
@@ -62,7 +63,11 @@ async function auditLog(
 export interface SellPriceInfo {
   sell_price: string;
   is_stale: boolean;
-  /** Max INR a member can sell of this metal now = floor2(holding.grams * sell_rate). */
+  /** Units still inside their lock-in window — these cannot be sold yet. */
+  locked_units: string;
+  /** When the earliest locked purchase becomes sellable. */
+  next_unlock_at: string | null;
+  /** Max INR a member can sell of this asset now = floor2(unlocked units * sell_rate). */
   max_sellable_inr: string;
 }
 
@@ -75,31 +80,39 @@ export interface WithdrawalConfig {
   sell_prices: {
     gold:     SellPriceInfo | null;
     silver:   SellPriceInfo | null;
-    platinum: SellPriceInfo | null;
     usdt:     SellPriceInfo | null;
+    diamond:  SellPriceInfo | null;
   };
 }
 
 export async function getWithdrawalConfig(userId: string): Promise<WithdrawalConfig> {
-  const [min, notes, balance, user, holdings] = await Promise.all([
+  const [min, notes, balance, user, holdings, locked] = await Promise.all([
     getSettingDecimal("withdrawal.min_amount_inr", MIN_FALLBACK),
     getSettingString("withdrawal.processing_notes", ""),
     getUserWalletBalance(userId),
     findUserById(userId),
     getUserHoldings(userId),
+    getLockedUnitsByMetal(userId),
   ]);
 
   const prices = getLatestPrices();
   const sellInfo = (metal: Metal): SellPriceInfo | null => {
     const snap = prices[metal];
-    if (!snap) return null;
-    const held = holdings.find((h) => h.metal === metal);
+    // A zero sell price means sell-back is not offered (e.g. diamond before the
+    // admin sets a sell price).
+    if (!snap || toDecimal(snap.sell_price).lte(0)) return null;
+    const held = toDecimal(holdings.find((h) => h.metal === metal)?.grams ?? "0");
+    const lock = locked.find((l) => l.metal === metal);
+    const lockedUnits = Decimal.min(toDecimal(lock?.locked ?? "0"), held);
     const maxSellable = held
-      ? toDecimal(held.grams).times(snap.sell_price).toDecimalPlaces(2, Decimal.ROUND_DOWN)
-      : new Decimal(0);
+      .minus(lockedUnits)
+      .times(snap.sell_price)
+      .toDecimalPlaces(2, Decimal.ROUND_DOWN);
     return {
       sell_price: snap.sell_price,
       is_stale: snap.is_stale,
+      locked_units: formatGrams(lockedUnits),
+      next_unlock_at: lockedUnits.gt(0) ? lock?.next_unlock_at ?? null : null,
       max_sellable_inr: maxSellable.toFixed(2),
     };
   };
@@ -113,8 +126,8 @@ export async function getWithdrawalConfig(userId: string): Promise<WithdrawalCon
     sell_prices: {
       gold:     sellInfo("gold"),
       silver:   sellInfo("silver"),
-      platinum: sellInfo("platinum"),
       usdt:     sellInfo("usdt"),
+      diamond:  sellInfo("diamond"),
     },
   };
 }
@@ -201,6 +214,9 @@ export async function requestSellBack(input: {
     );
   }
   const sellRate = toDecimal(snap.sell_price);
+  if (sellRate.lte(0)) {
+    throw new AppError(503, "PRICE_UNAVAILABLE", `${input.metal} cannot be sold back right now`);
+  }
 
   // Take at least enough metal to cover the payout — never over-pay the member.
   const grams = amount.dividedBy(sellRate).toDecimalPlaces(6, Decimal.ROUND_UP);
@@ -222,8 +238,24 @@ export async function requestSellBack(input: {
     const holding = await ensureAndLockHolding(client, input.userId, input.metal);
     const held = toDecimal(holding.grams);
 
-    if (grams.greaterThan(held)) {
-      const maxSellable = held.times(sellRate).toDecimalPlaces(2, Decimal.ROUND_DOWN);
+    // Lock-in: units bought within the lock-in window cannot be sold yet. Read
+    // under the holding lock, so a concurrent purchase or sale cannot shift it.
+    const lockedUnits = Decimal.min(
+      toDecimal(await getLockedUnits(client, input.userId, input.metal)),
+      held
+    );
+    const sellable = held.minus(lockedUnits);
+
+    if (grams.greaterThan(sellable)) {
+      const maxSellable = sellable.times(sellRate).toDecimalPlaces(2, Decimal.ROUND_DOWN);
+      if (lockedUnits.gt(0)) {
+        throw new AppError(
+          400,
+          "HOLDINGS_LOCKED",
+          `Part of your ${input.metal} is still in its lock-in period. ` +
+            `You can sell up to ₹${maxSellable.toFixed(2)} right now.`
+        );
+      }
       throw new AppError(
         400,
         "INSUFFICIENT_HOLDINGS",

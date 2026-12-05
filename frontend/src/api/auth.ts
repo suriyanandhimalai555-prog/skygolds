@@ -8,12 +8,13 @@ export interface LoginInput {
 }
 
 export interface RegisterInput {
-  email: string;
+  /** Optional contact address. */
+  email?: string;
   username: string;
   password: string;
   full_name: string;
   phone: string;
-  referral_code?: string;
+  referral_code: string;
 }
 
 interface AuthResponse {

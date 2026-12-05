@@ -49,7 +49,7 @@ const FIELD_META: Record<string, FieldMeta> = {
   },
   "price.stale_threshold_minutes": {
     label: "Stale price threshold", unit: "min", min: 1, warn: true,
-    impact: "If the cached price is older than this, deposit approvals are BLOCKED until a fresh price arrives. Lower = safer but more approvals blocked during a provider outage.",
+    impact: "If the cached price is older than this, purchases and sell-backs are BLOCKED until a fresh price arrives. Lower = safer but more purchases blocked during a provider outage.",
   },
   "price.market_adjustment_percent": {
     label: "Market adjustment", unit: "%", step: 0.01, warn: true,
@@ -57,7 +57,7 @@ const FIELD_META: Record<string, FieldMeta> = {
   },
   "price.buy_spread_percent": {
     label: "Buy spread", unit: "%", step: 0.01, min: 0, warn: true,
-    impact: "Margin ADDED to the buy price. Higher = users pay more per gram and receive fewer grams for the same rupees. Applies to all new deposits immediately.",
+    impact: "Margin ADDED to the buy price. Higher = users pay more per gram and receive fewer grams for the same rupees. Applies to all new purchases immediately.",
   },
   "price.sell_spread_percent": {
     label: "Sell spread", unit: "%", step: 0.01, min: 0, warn: true,
@@ -67,50 +67,75 @@ const FIELD_META: Record<string, FieldMeta> = {
     label: "Max price jump guard", unit: "%", step: 0.1, min: 0,
     impact: "A single tick that moves more than this % is rejected as a glitch and the previous price is kept. Too low = valid fast moves rejected; too high = bad ticks accepted.",
   },
+  "price.diamond_buy_price_per_carat": {
+    label: "Diamond VIP buy price", unit: "₹/ct", min: 0, step: 0.01, warn: true,
+    impact: "Price a member pays per carat of Diamond VIP. There is no market feed for diamond — this is the price. 0 = Diamond VIP is not on sale.",
+  },
+  "price.diamond_sell_price_per_carat": {
+    label: "Diamond VIP sell-back price", unit: "₹/ct", min: 0, step: 0.01, warn: true,
+    impact: "Price paid per carat when a member sells Diamond VIP back after the lock-in. 0 = sell-back is not offered.",
+  },
   // ── Deposits ─────────────────────────────────────────────────────────────
+  "deposit.min_topup_inr": {
+    label: "Min wallet deposit", unit: "₹", min: 0,
+    impact: "Smallest amount a member can add to their wallet in one deposit.",
+  },
+  "deposit.max_topup_inr": {
+    label: "Max wallet deposit", unit: "₹", min: 0,
+    impact: "Largest amount a member can add to their wallet in one deposit. Keep it at or above the Diamond VIP minimum.",
+  },
   "deposit.min_amount_gold_inr": {
-    label: "Min gold deposit", unit: "₹", min: 0,
-    impact: "Smallest rupee amount a user can deposit for gold in one transaction. Submissions below this are rejected.",
+    label: "Min gold investment", unit: "₹", min: 0,
+    impact: "Smallest rupee amount a member can invest in gold in one purchase (Invest page).",
   },
   "deposit.max_amount_gold_inr": {
-    label: "Max gold deposit", unit: "₹", min: 0,
-    impact: "Largest rupee amount a user can deposit for gold in one transaction.",
+    label: "Max gold investment", unit: "₹", min: 0,
+    impact: "Largest rupee amount a member can invest in gold in one purchase.",
   },
   "deposit.min_amount_silver_inr": {
-    label: "Min silver deposit", unit: "₹", min: 0,
-    impact: "Smallest rupee amount a user can deposit for silver in one transaction.",
+    label: "Min silver investment", unit: "₹", min: 0,
+    impact: "Smallest rupee amount a member can invest in silver in one purchase.",
   },
   "deposit.max_amount_silver_inr": {
-    label: "Max silver deposit", unit: "₹", min: 0,
-    impact: "Largest rupee amount a user can deposit for silver in one transaction.",
-  },
-  "deposit.min_amount_platinum_inr": {
-    label: "Min platinum deposit", unit: "₹", min: 0,
-    impact: "Smallest rupee amount a user can deposit for platinum in one transaction.",
-  },
-  "deposit.max_amount_platinum_inr": {
-    label: "Max platinum deposit", unit: "₹", min: 0,
-    impact: "Largest rupee amount a user can deposit for platinum in one transaction.",
+    label: "Max silver investment", unit: "₹", min: 0,
+    impact: "Largest rupee amount a member can invest in silver in one purchase.",
   },
   "deposit.min_amount_usdt_inr": {
-    label: "Min USDT deposit", unit: "₹", min: 0,
-    impact: "Smallest rupee amount a user can deposit for USDT in one transaction.",
+    label: "Min USDT investment", unit: "₹", min: 0,
+    impact: "Smallest rupee amount a member can invest in USDT in one purchase.",
   },
   "deposit.max_amount_usdt_inr": {
-    label: "Max USDT deposit", unit: "₹", min: 0,
-    impact: "Largest rupee amount a user can deposit for USDT in one transaction.",
+    label: "Max USDT investment", unit: "₹", min: 0,
+    impact: "Largest rupee amount a member can invest in USDT in one purchase.",
   },
-  "deposit.rate_lock_mode": {
-    label: "Rate lock mode", control: "select", warn: true,
-    options: [
-      { value: "at_approval", label: "At approval — live price when an admin approves" },
-      { value: "at_submission", label: "At submission — price locked when the user submits" },
-    ],
-    impact: "When the buy rate is fixed for a deposit. 'At approval' (default) uses the live price the moment you approve. 'At submission' locks the price the instant the user submits, honoured for the window below — after that, approval is blocked and the user must resubmit.",
+  "deposit.min_amount_diamond_inr": {
+    label: "Min Diamond VIP investment", unit: "₹", min: 0, warn: true,
+    impact: "Smallest rupee amount for a Diamond VIP investment. This is what makes Diamond a VIP product.",
   },
-  "deposit.rate_lock_window_minutes": {
-    label: "Rate lock window", unit: "min", min: 1,
-    impact: "Only used in 'At submission' mode: how long a submission-locked rate stays valid. After this, approval fails with RATE_LOCK_EXPIRED and the user must resubmit.",
+  "deposit.max_amount_diamond_inr": {
+    label: "Max Diamond VIP investment", unit: "₹", min: 0,
+    impact: "Largest rupee amount for a single Diamond VIP investment.",
+  },
+  // ── Purchases ────────────────────────────────────────────────────────────
+  "purchase.lock_in_days": {
+    label: "Lock-in period", unit: "days", min: 0, warn: true,
+    impact: "Days after a purchase before the member can sell it back. Applies to purchases made from now on; existing purchases keep the date they were given.",
+  },
+  "purchase.max_quantity": {
+    label: "Max coins / bars per purchase", unit: "pcs", min: 1,
+    impact: "Largest number of coins or bars a member can buy in one purchase.",
+  },
+  "purchase.gold_coin_weights": {
+    impact: "Gold coin sizes on the Buy page, in grams (JSON array of strings, e.g. [\"0.5\",\"1\"]).",
+  },
+  "purchase.silver_coin_weights": {
+    impact: "Silver coin sizes on the Buy page, in grams (JSON array of strings).",
+  },
+  "purchase.gold_bar_weights": {
+    impact: "Gold bar sizes on the Buy page, in grams (JSON array of strings).",
+  },
+  "purchase.silver_bar_weights": {
+    impact: "Silver bar sizes on the Buy page, in grams (JSON array of strings).",
   },
   "deposit.screenshot_max_bytes": {
     label: "Max screenshot size", unit: "bytes", min: 1024,

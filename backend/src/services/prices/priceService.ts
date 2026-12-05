@@ -25,6 +25,9 @@ interface PriceSettings {
   buySpreadPercent: string;
   sellSpreadPercent: string;
   maxPriceJumpPercent: number;
+  /** INR per carat, set by the admin. "0" = not on sale / no sell-back. */
+  diamondBuyPricePerCarat: string;
+  diamondSellPricePerCarat: string;
 }
 
 interface CachedSnapshot extends PriceSnapshot {
@@ -35,8 +38,9 @@ interface CachedSnapshot extends PriceSnapshot {
 export interface PriceBroadcast {
   gold: (PriceSnapshot & { is_stale: boolean }) | null;
   silver: (PriceSnapshot & { is_stale: boolean }) | null;
-  platinum: (PriceSnapshot & { is_stale: boolean }) | null;
   usdt: (PriceSnapshot & { is_stale: boolean }) | null;
+  /** Admin-set price per carat; null while no buy price is configured. */
+  diamond: (PriceSnapshot & { is_stale: boolean }) | null;
   broadcast_at: string;
 }
 
@@ -47,9 +51,8 @@ let settings: PriceSettings | null = null;
 let cache: {
   gold:     CachedSnapshot | null;
   silver:   CachedSnapshot | null;
-  platinum: CachedSnapshot | null;
   usdt:     CachedSnapshot | null;
-} = { gold: null, silver: null, platinum: null, usdt: null };
+} = { gold: null, silver: null, usdt: null };
 let lastBroadcastAt = 0;
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let started = false;
@@ -80,6 +83,8 @@ async function loadSettings(): Promise<PriceSettings> {
     buySpreadPercent: s("price.buy_spread_percent", "2"),
     sellSpreadPercent: s("price.sell_spread_percent", "2"),
     maxPriceJumpPercent: n("price.max_price_jump_percent", 5),
+    diamondBuyPricePerCarat: s("price.diamond_buy_price_per_carat", "0"),
+    diamondSellPricePerCarat: s("price.diamond_sell_price_per_carat", "0"),
   };
 }
 
@@ -128,13 +133,40 @@ function publicSnapshot(
   };
 }
 
+/**
+ * Diamond has no market feed: the admin sets INR-per-carat buy and sell prices
+ * in settings. The snapshot is rebuilt from settings on every read, so it is
+ * never stale. Returns null until a positive buy price is configured.
+ */
+function diamondSnapshot(): (PriceSnapshot & { is_stale: boolean }) | null {
+  if (!settings) return null;
+  let buy, sell;
+  try {
+    buy = toDecimal(settings.diamondBuyPricePerCarat);
+    sell = toDecimal(settings.diamondSellPricePerCarat);
+  } catch {
+    return null;
+  }
+  if (!buy.isFinite() || buy.lte(0)) return null;
+  if (!sell.isFinite() || sell.lt(0)) sell = toDecimal("0");
+  return {
+    metal: "diamond",
+    inr_per_gram_raw: buy.toFixed(4),
+    buy_price: buy.toFixed(4),
+    sell_price: sell.toFixed(4),
+    fetched_at: new Date().toISOString(),
+    source: "admin",
+    is_stale: false,
+  };
+}
+
 function buildBroadcast(): PriceBroadcast {
   const staleMin = settings?.staleThresholdMinutes ?? 5;
   return {
     gold:     cache.gold     ? publicSnapshot(cache.gold,     staleMin) : null,
     silver:   cache.silver   ? publicSnapshot(cache.silver,   staleMin) : null,
-    platinum: cache.platinum ? publicSnapshot(cache.platinum, staleMin) : null,
     usdt:     cache.usdt     ? publicSnapshot(cache.usdt,     staleMin) : null,
+    diamond:  diamondSnapshot(),
     broadcast_at: new Date().toISOString(),
   };
 }
@@ -187,7 +219,7 @@ async function storeFxRow(tick: PriceTick) {
  * from nulling every other asset that is perfectly healthy.
  */
 async function tickAsset(
-  metal: "gold" | "silver" | "platinum" | "usdt",
+  metal: "gold" | "silver" | "usdt",
   fetchFn: () => Promise<import("../../prices/types").PriceTick>,
   s: PriceSettings
 ): Promise<void> {
@@ -225,11 +257,10 @@ async function priceTick() {
   await Promise.all([
     tickAsset("gold",     () => provider!.fetchGold(),     settings!),
     tickAsset("silver",   () => provider!.fetchSilver(),   settings!),
-    tickAsset("platinum", () => provider!.fetchPlatinum(), settings!),
     tickAsset("usdt",     () => provider!.fetchUsdt(),     settings!),
   ]);
 
-  const successes = (["gold", "silver", "platinum", "usdt"] as const)
+  const successes = (["gold", "silver", "usdt"] as const)
     .filter((m) => cache[m] != null);
 
   if (successes.length > 0) {

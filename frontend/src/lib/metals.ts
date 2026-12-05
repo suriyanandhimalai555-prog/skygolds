@@ -9,17 +9,17 @@ export function metalLabel(metal: Metal): string {
   switch (metal) {
     case "gold":     return "Gold";
     case "silver":   return "Silver";
-    case "platinum": return "Platinum";
     case "usdt":     return "USDT";
+    case "diamond":  return "Diamond";
   }
 }
 
 /**
  * Quantity unit to show in the UI.
- * Metals are held in grams; USDT is held in units (tokens).
+ * Metals are held in grams, USDT in units (tokens), diamond in carats.
  */
-export function quantityUnit(metal: Metal): "g" | "units" {
-  return metal === "usdt" ? "units" : "g";
+export function quantityUnit(metal: Metal): "g" | "units" | "ct" {
+  return metal === "usdt" ? "units" : metal === "diamond" ? "ct" : "g";
 }
 
 /** Tailwind text-colour class for the metal accent colour */
@@ -27,8 +27,8 @@ export function metalColor(metal: Metal): string {
   switch (metal) {
     case "gold":     return "text-gold-400";
     case "silver":   return "text-silver-400";
-    case "platinum": return "text-gray-300";
     case "usdt":     return "text-teal-400";
+    case "diamond":  return "text-sky-300";
   }
 }
 
@@ -37,8 +37,8 @@ export function metalBorderColor(metal: Metal): string {
   switch (metal) {
     case "gold":     return "border-l-gold-500";
     case "silver":   return "border-l-silver-400";
-    case "platinum": return "border-l-gray-400";
     case "usdt":     return "border-l-teal-500";
+    case "diamond":  return "border-l-sky-400";
   }
 }
 
@@ -47,8 +47,8 @@ export function metalIcon(metal: Metal): string {
   switch (metal) {
     case "gold":     return "●";
     case "silver":   return "◌";
-    case "platinum": return "◈";
     case "usdt":     return "$";
+    case "diamond":  return "◆";
   }
 }
 
@@ -57,8 +57,8 @@ export function metalBgClass(metal: Metal): string {
   switch (metal) {
     case "gold":     return "bg-gold-500/15 text-gold-300 border border-gold-500/25";
     case "silver":   return "bg-surface-2 text-silver-400 border border-hairline";
-    case "platinum": return "bg-gray-700/40 text-gray-300 border border-gray-500/40";
     case "usdt":     return "bg-teal-900/40 text-teal-300 border border-teal-600/40";
+    case "diamond":  return "bg-sky-900/40 text-sky-300 border border-sky-500/40";
   }
 }
 
@@ -68,4 +68,4 @@ export function metalChipClass(metal: Metal): string {
 }
 
 /** All supported asset types in display order */
-export const ALL_METALS: Metal[] = ["gold", "silver", "platinum", "usdt"];
+export const ALL_METALS: Metal[] = ["gold", "silver", "usdt", "diamond"];

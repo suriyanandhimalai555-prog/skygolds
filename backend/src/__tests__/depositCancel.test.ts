@@ -24,10 +24,21 @@ async function insertUser(): Promise<string> {
 async function insertDeposit(userId: string, status = "pending"): Promise<string> {
   const n = ++seq;
   const r = await pool.query<{ id: string }>(
-    `INSERT INTO deposits (user_id, metal, amount_inr, status, utr)
-     VALUES ($1, 'gold', 10000.00, $2, $3)
+    `INSERT INTO deposits (user_id, kind, amount_inr, status, utr)
+     VALUES ($1, 'topup', 10000.00, $2, $3)
      RETURNING id`,
     [userId, status, `UTR_CANCEL_${n}_${Date.now()}`]
+  );
+  return r.rows[0].id;
+}
+
+/** A completed wallet purchase row (kind = 'purchase'); no ledgers needed here. */
+async function insertPurchaseRow(userId: string): Promise<string> {
+  const r = await pool.query<{ id: string }>(
+    `INSERT INTO deposits (user_id, kind, product, metal, amount_inr, status, locked_rate, grams_credited)
+     VALUES ($1, 'purchase', 'investment', 'gold', 10000.00, 'approved', 6000.0000, 1.666666)
+     RETURNING id`,
+    [userId]
   );
   return r.rows[0].id;
 }
@@ -98,5 +109,19 @@ describe("cancelUserDeposit", () => {
     });
     const dep = await pool.query<{ status: string }>(`SELECT status FROM deposits WHERE id = $1`, [id]);
     expect(dep.rows[0].status).toBe("pending"); // untouched
+  });
+
+  it("returns 404 for a purchase row — only wallet top-ups can be cancelled", async () => {
+    const id = await insertPurchaseRow(userId); depositIds.push(id);
+    await expect(cancelUserDeposit(userId, id)).rejects.toMatchObject({
+      statusCode: 404,
+      code: "NOT_FOUND",
+    });
+    const dep = await pool.query<{ status: string }>(`SELECT status FROM deposits WHERE id = $1`, [id]);
+    expect(dep.rows[0].status).toBe("approved"); // untouched
+    const hist = await pool.query<{ cnt: string }>(
+      `SELECT COUNT(*)::text AS cnt FROM deposit_status_history WHERE deposit_id = $1`, [id]
+    );
+    expect(hist.rows[0].cnt).toBe("0");
   });
 });

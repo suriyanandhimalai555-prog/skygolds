@@ -4,7 +4,13 @@
  */
 
 export type Role = "user" | "verifier" | "super_admin";
-export type Metal = "gold" | "silver" | "platinum" | "usdt";
+/**
+ * Assets a member can hold. `diamond` is priced by the admin (INR per carat)
+ * rather than a market feed. Platinum was retired; old rows may still carry it.
+ */
+export type Metal = "gold" | "silver" | "usdt" | "diamond";
+export type DepositKind = "topup" | "purchase";
+export type PurchaseProduct = "gold_coin" | "silver_coin" | "gold_bar" | "silver_bar" | "investment";
 export type DepositStatus = "pending" | "approved" | "rejected" | "cancelled" | "reversed";
 export type WithdrawalStatus = "pending" | "approved" | "rejected" | "paid" | "cancelled";
 export type CommissionStatus = "earned" | "paid" | "reversed";
@@ -13,7 +19,8 @@ export type Direction = "credit" | "debit";
 // ── Users ──────────────────────────────────────────────────────────────────────
 export interface User {
   id: string;
-  email: string;
+  /** Optional contact address — not a login identifier. */
+  email: string | null;
   /** Login name. Null only for legacy rows created outside registration. */
   username: string | null;
   role: Role;
@@ -39,11 +46,11 @@ export interface UserRow extends User {
 
 // ── Auth ───────────────────────────────────────────────────────────────────────
 export interface RegisterBody {
-  email: string;
+  email?: string;
   username: string;
   password: string;
   full_name: string;
-  phone?: string;
+  phone: string;
   referral_code: string;
 }
 
@@ -78,22 +85,36 @@ export interface PriceSnapshot {
 export interface PriceBroadcast {
   gold: (PriceSnapshot & { is_stale: boolean }) | null;
   silver: (PriceSnapshot & { is_stale: boolean }) | null;
-  platinum: (PriceSnapshot & { is_stale: boolean }) | null;
   usdt: (PriceSnapshot & { is_stale: boolean }) | null;
+  diamond: (PriceSnapshot & { is_stale: boolean }) | null;
   broadcast_at: string;
 }
 
 // ── Deposits ───────────────────────────────────────────────────────────────────
+/**
+ * One row of `deposits`. Two kinds share the table:
+ *   topup    — money sent in; admin approval credits the INR wallet. No metal.
+ *   purchase — instant buy paid from the wallet; created already 'approved'.
+ */
 export interface DepositRow {
   id: string;
   user_id: string;
-  metal: Metal;
+  kind: DepositKind;
+  /** Null for a top-up. */
+  metal: Metal | null;
+  product: PurchaseProduct | null;
+  /** Coins / bars: number of pieces and the weight of each, in grams. */
+  quantity: number | null;
+  unit_weight: string | null;
+  /** Purchases: sell-back is blocked until this moment. */
+  locked_until: string | null;
   amount_inr: string;
   status: DepositStatus;
   locked_rate: string | null;
   grams_credited: string | null;
   price_id: string | null;
-  utr: string;
+  /** Bank / UPI reference. Null for a purchase. */
+  utr: string | null;
   proof_file_id: string | null;
   rejection_reason: string | null;
   reviewed_by: string | null;
@@ -282,6 +303,7 @@ export interface ApiError {
 export type NotificationType =
   | "deposit_approved"
   | "deposit_rejected"
+  | "purchase_completed"
   | "commission_earned"
   | "withdrawal_approved"
   | "withdrawal_paid"

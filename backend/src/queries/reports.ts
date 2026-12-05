@@ -37,8 +37,10 @@ export async function getDepositTotals(range: RangeParams): Promise<{
   total_amount_inr: string;
   approved_grams: ReportMetalGrams[];
 }> {
+  // Deposit figures are wallet top-ups; units bought come from purchases.
   const { conds, values } = rangeParts("created_at", range);
-  const where = whereFrom(conds);
+  const where = whereFrom([...conds, "kind = 'topup'"]);
+  const purchaseWhere = whereFrom([...conds, "kind = 'purchase'", "status = 'approved'"]);
 
   const [byStatus, total, grams] = await Promise.all([
     query<ReportStatusBucket>(
@@ -53,7 +55,7 @@ export async function getDepositTotals(range: RangeParams): Promise<{
     ),
     query<ReportMetalGrams>(
       `SELECT metal, COALESCE(SUM(grams_credited), 0)::text AS grams
-       FROM deposits ${where ? `${where} AND` : "WHERE"} status = 'approved'
+       FROM deposits ${purchaseWhere}
        GROUP BY metal ORDER BY metal`,
       values
     ),
@@ -180,7 +182,8 @@ export async function listDepositExportRows(range: RangeParams, cap: number): Pr
   const where = whereFrom(conds);
   values.push(cap);
   const r = await query<ExportRow>(
-    `SELECT d.id, u.email AS user_email, d.metal, d.amount_inr::text AS amount_inr,
+    `SELECT d.id, COALESCE(u.email::text, u.username::text, u.phone) AS user_email,
+            CASE WHEN d.kind = 'topup' THEN 'wallet' ELSE d.metal END AS metal, d.amount_inr::text AS amount_inr,
             d.status, COALESCE(d.grams_credited::text, '') AS grams_credited,
             COALESCE(d.utr, '') AS utr, d.created_at
      FROM deposits d LEFT JOIN users u ON u.id = d.user_id
@@ -195,7 +198,7 @@ export async function listWithdrawalExportRows(range: RangeParams, cap: number):
   const where = whereFrom(conds);
   values.push(cap);
   const r = await query<ExportRow>(
-    `SELECT w.id, u.email AS user_email, w.kind, COALESCE(w.metal, '') AS metal,
+    `SELECT w.id, COALESCE(u.email::text, u.username::text, u.phone) AS user_email, w.kind, COALESCE(w.metal, '') AS metal,
             w.amount_inr::text AS amount_inr, COALESCE(w.grams::text, '') AS grams,
             w.status, COALESCE(w.payout_ref, '') AS payout_ref, w.created_at
      FROM withdrawals w LEFT JOIN users u ON u.id = w.user_id

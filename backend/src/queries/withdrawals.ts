@@ -174,7 +174,7 @@ export async function listWithdrawalsAdmin(params: {
   const vals: unknown[] = params.status ? [params.status] : [];
   const i = vals.length + 1;
   const res = await query<AdminWithdrawalRow>(
-    `SELECT w.*, u.full_name AS user_full_name, u.email AS user_email
+    `SELECT w.*, u.full_name AS user_full_name, COALESCE(u.email::text, u.username::text, u.phone) AS user_email
      FROM withdrawals w
      JOIN users u ON u.id = w.user_id
      ${where}
@@ -196,7 +196,7 @@ export async function countWithdrawalsAdmin(params: { status?: string }): Promis
 export async function findAdminWithdrawalById(id: string): Promise<AdminWithdrawalRow | null> {
   if (!UUID_RE.test(id)) return null;
   return queryOne<AdminWithdrawalRow>(
-    `SELECT w.*, u.full_name AS user_full_name, u.email AS user_email
+    `SELECT w.*, u.full_name AS user_full_name, COALESCE(u.email::text, u.username::text, u.phone) AS user_email
      FROM withdrawals w
      JOIN users u ON u.id = w.user_id
      WHERE w.id = $1`,

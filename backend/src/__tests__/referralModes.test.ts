@@ -1,18 +1,20 @@
 /**
- * Integration tests for two approval-flow modes that were previously
- * documented-but-unimplemented:
+ * Integration tests for referral-engine modes, exercised through a wallet
+ * purchase (commissions are earned on purchases, not on wallet top-ups):
  *
- *   1. deposit.rate_lock_mode = "at_submission"  → approval credits grams at the
- *      rate captured at submission, and fails closed once the lock window lapses.
- *   2. referral_rules.inactive_ancestor_behavior = "roll_up" → inactive ancestors
+ *   1. referral_rules.inactive_ancestor_behavior = "roll_up" → inactive ancestors
  *      are compressed out and active uplines move up to fill the level slots.
+ *   2. metal_grams payout honours cap_per_deposit as a grams cap.
  *
- * Hits the real Postgres DB (DATABASE_URL from .env), price service mocked.
+ * (The old deposit.rate_lock_mode = "at_submission" tests were removed with the
+ * mode itself: a purchase is instant, always at the current server-side price.)
+ *
+ * Hits the real Postgres DB (DATABASE_URL), price service mocked.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { pool } from "../db/pool";
-import { approveDeposit } from "../services/deposits/approvalService";
+import { createPurchase } from "../services/purchases/purchaseService";
 import type { PriceBroadcast } from "../types";
 
 vi.mock("../services/prices/priceService", () => ({
@@ -31,8 +33,8 @@ function freshPrices(stale = false): PriceBroadcast {
   return {
     gold:     snap("gold",   MOCK_BUY_PRICE, "5880.0000", "5882.3529"),
     silver:   snap("silver", "75.0000",      "73.5000",   "73.5294"),
-    platinum: null,
     usdt:     null,
+    diamond:  null,
     broadcast_at: ts,
   };
 }
@@ -50,24 +52,27 @@ async function insertUser(parentId: string | null, isActive = true): Promise<str
   return r.rows[0].id;
 }
 
-/** Pending gold deposit with an optional submission-locked rate. */
-async function insertPendingDeposit(
-  userId: string,
-  lockedRate: string | null = null,
-  rateLockedAt: string | null = null
-): Promise<string> {
-  const n = ++seq;
-  const r = await pool.query<{ id: string }>(
-    `INSERT INTO deposits (user_id, metal, amount_inr, status, utr, locked_rate, rate_locked_at)
-     VALUES ($1, 'gold', 10000.00, 'pending', $2, $3::numeric, $4::timestamptz)
-     RETURNING id`,
-    [userId, `UTR_MODE_${n}_${Date.now()}`, lockedRate, rateLockedAt]
+/** Put spendable INR in a member's wallet (balance row + matching ledger credit). */
+async function fundWallet(userId: string, amountInr: string): Promise<void> {
+  await pool.query(
+    `INSERT INTO wallet_balances (user_id, balance_inr) VALUES ($1, $2::numeric)
+     ON CONFLICT (user_id) DO UPDATE SET balance_inr = wallet_balances.balance_inr + $2::numeric`,
+    [userId, amountInr]
   );
-  return r.rows[0].id;
+  await pool.query(
+    `INSERT INTO wallet_ledger (user_id, entry_type, direction, amount_inr, balance_after)
+     VALUES ($1, 'adjustment', 'credit', $2::numeric,
+             (SELECT balance_inr FROM wallet_balances WHERE user_id = $1))`,
+    [userId, amountInr]
+  );
 }
 
-async function setSetting(key: string, jsonValue: string): Promise<void> {
-  await pool.query(`UPDATE settings SET value = $1::jsonb WHERE key = $2`, [jsonValue, key]);
+/** Buy ₹10,000 of gold from the wallet (@ 6000 → 1.666666 g). Returns the purchase row id. */
+async function buyGold(userId: string): Promise<string> {
+  const purchase = await createPurchase({
+    userId, product: "investment", metal: "gold", amountInr: "10000.00",
+  });
+  return purchase.id;
 }
 async function setRuleBehavior(behavior: string): Promise<void> {
   await pool.query(
@@ -89,14 +94,15 @@ async function setRulePayout(
   );
 }
 
-async function cleanupUsers(ids: string[], depositIds: string[]): Promise<void> {
+async function cleanupUsers(ids: string[]): Promise<void> {
   await pool.query("ALTER TABLE wallet_ledger DISABLE TRIGGER USER");
   await pool.query("ALTER TABLE metal_ledger  DISABLE TRIGGER USER");
   try {
-    await pool.query(`DELETE FROM commissions            WHERE deposit_id = ANY($1::uuid[])`, [depositIds]);
-    await pool.query(`DELETE FROM deposit_status_history WHERE deposit_id = ANY($1::uuid[])`, [depositIds]);
-    await pool.query(`DELETE FROM audit_logs             WHERE entity_id  = ANY($1::uuid[])`, [depositIds]);
-    await pool.query(`DELETE FROM deposits               WHERE id         = ANY($1::uuid[])`, [depositIds]);
+    const deps = `(SELECT id FROM deposits WHERE user_id = ANY($1::uuid[]))`;
+    await pool.query(`DELETE FROM commissions            WHERE deposit_id IN ${deps}`, [ids]);
+    await pool.query(`DELETE FROM deposit_status_history WHERE deposit_id IN ${deps}`, [ids]);
+    await pool.query(`DELETE FROM audit_logs             WHERE entity_id  IN ${deps}`, [ids]);
+    await pool.query(`DELETE FROM deposits               WHERE user_id = ANY($1::uuid[])`, [ids]);
     await pool.query(`DELETE FROM wallet_ledger          WHERE user_id = ANY($1::uuid[])`, [ids]);
     await pool.query(`DELETE FROM metal_ledger           WHERE user_id = ANY($1::uuid[])`, [ids]);
     await pool.query(`DELETE FROM holdings               WHERE user_id = ANY($1::uuid[])`, [ids]);
@@ -109,49 +115,10 @@ async function cleanupUsers(ids: string[], depositIds: string[]): Promise<void> 
   }
 }
 
-// ── at_submission rate lock ──────────────────────────────────────────────────
-
-describe("rate_lock_mode = at_submission", () => {
-  let userId: string;
-  let depositId: string;
-
-  beforeEach(async () => {
-    vi.mocked(getLatestPrices).mockReturnValue(freshPrices(false));
-    await setSetting("deposit.rate_lock_mode", '"at_submission"');
-    userId = await insertUser(null);
-  });
-  afterEach(async () => {
-    await setSetting("deposit.rate_lock_mode", '"at_approval"'); // restore default
-    await cleanupUsers([userId], [depositId]);
-  });
-
-  it("credits grams at the submission-locked rate, not the current price", async () => {
-    // Locked at 5000 at submission; current cache is 6000.
-    depositId = await insertPendingDeposit(userId, "5000.0000", new Date().toISOString());
-    const result = await approveDeposit(depositId, userId);
-
-    expect(result.locked_rate).toBe("5000.0000");
-    // floor6(10000 / 5000) = 2.000000  (would be 1.666666 at the 6000 cache rate)
-    expect(result.grams_credited).toBe("2.000000");
-  });
-
-  it("fails closed with RATE_LOCK_EXPIRED once the lock window lapses", async () => {
-    const twoHoursAgo = new Date(Date.now() - 120 * 60_000).toISOString();
-    depositId = await insertPendingDeposit(userId, "5000.0000", twoHoursAgo);
-
-    await expect(approveDeposit(depositId, userId)).rejects.toMatchObject({
-      statusCode: 422,
-      code: "RATE_LOCK_EXPIRED",
-    });
-    const dep = await pool.query<{ status: string }>(`SELECT status FROM deposits WHERE id = $1`, [depositId]);
-    expect(dep.rows[0].status).toBe("pending");
-  });
-});
-
 // ── roll_up compression ──────────────────────────────────────────────────────
 
 describe("inactive_ancestor_behavior = roll_up", () => {
-  let l3: string, l2: string, l1: string, depositor: string, depositId: string;
+  let l3: string, l2: string, l1: string, depositor: string;
 
   beforeEach(async () => {
     vi.mocked(getLatestPrices).mockReturnValue(freshPrices(false));
@@ -160,16 +127,16 @@ describe("inactive_ancestor_behavior = roll_up", () => {
     l2 = await insertUser(l3, false); // inactive middle ancestor
     l1 = await insertUser(l2, true);
     depositor = await insertUser(l1, true);
-    depositId = await insertPendingDeposit(depositor);
+    await fundWallet(depositor, "10000.00");
   });
   afterEach(async () => {
     await setRuleBehavior("skip"); // restore seeded default
-    await cleanupUsers([depositor, l1, l2, l3], [depositId]);
+    await cleanupUsers([depositor, l1, l2, l3]);
   });
 
   it("compresses out the inactive ancestor so active uplines move up a level", async () => {
     await setRuleBehavior("roll_up");
-    await approveDeposit(depositId, depositor);
+    const depositId = await buyGold(depositor);
 
     const comms = await pool.query<{ earner_id: string; level: number; amount_inr: string }>(
       `SELECT earner_id, level, amount_inr FROM commissions WHERE deposit_id = $1 ORDER BY level`,
@@ -180,11 +147,14 @@ describe("inactive_ancestor_behavior = roll_up", () => {
     expect(comms.rows).toHaveLength(2);
     expect(comms.rows[0]).toMatchObject({ earner_id: l1, level: 1, amount_inr: "500.00" });
     expect(comms.rows[1]).toMatchObject({ earner_id: l3, level: 2, amount_inr: "200.00" });
+    // The inactive ancestor earned nothing
+    const l2Wallet = await pool.query(`SELECT 1 FROM wallet_ledger WHERE user_id = $1`, [l2]);
+    expect(l2Wallet.rowCount).toBe(0);
   });
 
   it("under skip, the inactive ancestor burns its slot (active uplines keep tree level)", async () => {
     await setRuleBehavior("skip");
-    await approveDeposit(depositId, depositor);
+    const depositId = await buyGold(depositor);
 
     const comms = await pool.query<{ earner_id: string; level: number; amount_inr: string }>(
       `SELECT earner_id, level, amount_inr FROM commissions WHERE deposit_id = $1 ORDER BY level`,
@@ -200,18 +170,18 @@ describe("inactive_ancestor_behavior = roll_up", () => {
 // ── grams-basis per-deposit cap ────────────────────────────────────────────────
 
 describe("metal_grams payout respects cap_per_deposit (grams cap)", () => {
-  let sponsor: string, depositor: string, depositId: string;
+  let sponsor: string, depositor: string;
 
   beforeEach(async () => {
     vi.mocked(getLatestPrices).mockReturnValue(freshPrices(false));
     sponsor = await insertUser(null, true);
     depositor = await insertUser(sponsor, true);
-    depositId = await insertPendingDeposit(depositor); // 10000 INR gold @ 6000
+    await fundWallet(depositor, "10000.00"); // spent on 10000 INR gold @ 6000
   });
   afterEach(async () => {
     // restore seeded defaults: amount_inr basis, inr_wallet payout, no cap
     await setRulePayout("amount_inr", "inr_wallet", null);
-    await cleanupUsers([depositor, sponsor], [depositId]);
+    await cleanupUsers([depositor, sponsor]);
   });
 
   it("clamps the L1 grams commission to the per-deposit cap", async () => {
@@ -219,7 +189,7 @@ describe("metal_grams payout respects cap_per_deposit (grams cap)", () => {
     // L1 raw commission (5% grams) = floor6(1.666666 * 0.05) = 0.083333 g
     // cap_per_deposit = 0.05 g  →  credited commission clamped to 0.050000 g
     await setRulePayout("grams", "metal_grams", "0.05");
-    await approveDeposit(depositId, depositor);
+    const depositId = await buyGold(depositor);
 
     const comm = await pool.query<{ grams: string; amount_inr: string | null; payout_form: string }>(
       `SELECT grams, amount_inr, payout_form FROM commissions
