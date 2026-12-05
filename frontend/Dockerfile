@@ -10,7 +10,6 @@ ENV VITE_API_URL=${VITE_API_URL}
 
 COPY . .
 RUN npm run build
-
 FROM nginx:1.28-alpine AS runtime
 
 RUN sed -i 's#pid /var/run/nginx.pid;#pid /tmp/nginx.pid;#' /etc/nginx/nginx.conf

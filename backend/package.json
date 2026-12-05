@@ -14,6 +14,7 @@
     "migrate:create": "node-pg-migrate create -m migrations --migrations-schema public",
     "seed": "dotenv -e .env -- tsx seed/index.ts",
     "seed:admin": "tsx seed/admin.ts",
+    "db:reset": "dotenv -e .env -- tsx scripts/reset-db.ts",
     "maintenance:on": "dotenv -e .env -- tsx scripts/maintenance.ts on",
     "maintenance:off": "dotenv -e .env -- tsx scripts/maintenance.ts off",
     "maintenance:status": "dotenv -e .env -- tsx scripts/maintenance.ts status",
